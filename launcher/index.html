@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>Minimal Home</title>
+<link rel="stylesheet" href="home.css">
+</head>
+<body class="night">
+<div id="stage">
+  <!-- Background Sky -->
+  <div id="sky" class="layer">
+    <div class="grad day"></div>
+    <div class="grad night"></div>
+    <div class="veil"></div>
+  </div>
+
+  <!-- Main Apple TV Home Layer -->
+  <div id="home" class="layer">
+    <div id="top" class="layer">
+      <h1 id="title">Home</h1>
+      <div id="top-buttons"></div>
+      <div id="smallclock"></div>
+
+      <!-- Big Serene Clock / Spotlight Hero -->
+      <div id="hero-clock">
+        <div class="time" id="big-time">12:00</div>
+        <div class="date" id="big-date">Thursday, 17 December</div>
+      </div>
+
+      <div id="hero-spotlight">
+        <div class="spot-kicker" id="spot-kicker"></div>
+        <div class="spot-title" id="spot-title"></div>
+        <div class="spot-sub" id="spot-sub"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Glass Shelf Platter & Tiles -->
+    <div id="platter"></div>
+    <div id="tiles"></div>
+    <div id="drawer-hint">▼ Inputs, Web &amp; Shortcuts</div>
+  </div>
+
+  <!-- Bottom Drawer (Opened on Down from Shelf) -->
+  <div id="drawer" class="layer">
+    <div class="drawer-inner">
+      <div class="drawer-section">
+        <div class="row-title">TV Inputs</div>
+        <div id="inputs-row" class="key-row"></div>
+      </div>
+      <div class="drawer-section">
+        <div class="row-title">Web Shortcuts</div>
+        <div id="sites-row" class="key-row"></div>
+      </div>
+      <div class="drawer-section">
+        <div class="row-title">Apps &amp; Tools</div>
+        <div id="tools-row" class="key-row"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sheets (All Apps / Settings / Add Site / Photo Frame) -->
+  <div id="sheet-apps" class="layer sheet">
+    <div class="sheet-box">
+      <div class="sheet-head">
+        <h2>All Streaming &amp; Media Apps</h2>
+        <button id="close-apps" class="sheet-btn" type="button">Close</button>
+      </div>
+      <div id="all-apps-grid" class="all-grid"></div>
+    </div>
+  </div>
+
+  <div id="sheet-settings" class="layer sheet">
+    <div class="sheet-box">
+      <div class="sheet-head">
+        <h2>Home Settings</h2>
+        <button id="close-settings" class="sheet-btn" type="button">Done</button>
+      </div>
+      <div id="settings-body" class="sheet-body">
+        <div class="s-group">
+          <div class="s-label">Home Title</div>
+          <input id="input-title" class="s-input s-nav" type="text" placeholder="Home">
+        </div>
+        <div class="s-group">
+          <div class="s-label">Appearance</div>
+          <div id="theme-pills" class="s-pills"></div>
+        </div>
+        <div class="s-group">
+          <div class="s-label">Top Area &amp; Shelf Labels</div>
+          <div id="top-pills" class="s-pills"></div>
+        </div>
+        <div class="s-group">
+          <div class="s-label">Shelf Apps (Pin to Glass Dock, Reorder, Show/Hide)</div>
+          <div id="shelf-editor"></div>
+        </div>
+        <div class="s-group">
+          <button id="btn-reset" class="s-pill s-nav" type="button">Reset Defaults</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="sheet-site" class="layer sheet">
+    <div class="sheet-box" style="width:880px; height:auto;">
+      <div class="sheet-head">
+        <h2>Add Website Shortcut</h2>
+        <button id="close-site" class="sheet-btn" type="button">Cancel</button>
+      </div>
+      <div class="s-group">
+        <div class="s-label">Name</div>
+        <input id="site-name" class="s-input s-nav" type="text" placeholder="e.g. YouTube">
+      </div>
+      <div class="s-group">
+        <div class="s-label">URL</div>
+        <input id="site-url" class="s-input s-nav" type="url" placeholder="https://...">
+      </div>
+      <div style="text-align:right; margin-top:20px;">
+        <button id="save-site" class="sheet-btn primary s-nav" type="button">Save Shortcut</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="sheet-photo" class="layer sheet">
+    <div class="sheet-box" style="width:940px; height:auto;">
+      <div class="sheet-head">
+        <h2>Immich Photo Frame</h2>
+        <button id="close-photo" class="sheet-btn" type="button">Close</button>
+      </div>
+      <p class="s-desc">
+        Photo Frame is ready on the home screen. Share your Immich server URL and API key (or shared album link) next and we'll wire up the live fullscreen photo slideshow.
+      </p>
+      <div class="s-group">
+        <div class="s-label">Immich Server URL</div>
+        <input id="immich-url" class="s-input s-nav" type="url" placeholder="http://192.168.0.x:2283">
+      </div>
+      <div style="text-align:right; margin-top:20px;">
+        <button id="save-immich" class="sheet-btn primary s-nav" type="button">Save URL</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
