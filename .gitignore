@@ -1,0 +1,14 @@
+# Secrets, pairing tokens & local TV state
+remote/token.txt
+remote/tv_state.json
+*.p12
+*.pem
+*.crt
+
+# Build artifacts
+*.wgt
+__pycache__/
+*.py[cod]
+
+# OS metadata
+.DS_Store
