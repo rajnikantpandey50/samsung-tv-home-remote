@@ -1,0 +1,141 @@
+# Samsung TV Minimal Home Launcher & Primary Web Remote
+
+An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App) and a zero-dependency **Primary Wi-Fi Web Remote & Phone Keyboard** for Samsung Smart TVs (Tizen OS).
+
+> Built so you can control your Samsung TV from any phone or computer browser on your Wi-Fi—with a **custom Home button** that always opens your minimalist launcher instead of Samsung's cluttered Smart Hub / Samsung TV Plus, plus full phone/desktop typing into the TV.
+
+---
+
+## Repository Structure
+
+```text
+.
+├── launcher/               # Minimal Home Tizen TV app (.wgt source)
+│   ├── app.js              # TV UI, D-pad navigation, settings, & app launching
+│   ├── build.sh            # Packages MinimalHome.wgt
+│   ├── config.xml          # Tizen app manifest & privileges
+│   ├── home.css            # 1920x1080 scaled Apple TV-inspired layout
+│   ├── icon.png            # Launcher tile icon
+│   ├── icons/              # Brand icons (inspired by Free My TV)
+│   └── index.html          # Main stage, drawer, and modal sheets
+└── remote/                 # Zero-dependency Python Web Remote & Keyboard server
+    └── server.py           # HTTP UI + TLS WebSocket (8002) + REST + WoL
+```
+
+---
+
+## Prerequisites
+
+* A **Samsung Smart TV** running Tizen OS (2017+ / Tizen 3.0+ recommended) connected to your Wi-Fi/LAN.
+* A **Mac, Linux, or Windows PC** on the **same Wi-Fi network** with:
+  * **Python 3** (no third-party `pip` packages required)
+  * `zip` (built into macOS/Linux)
+  * **[Apps2Samsung CLI](https://github.com/Apps2Samsung/Apps2Samsung/releases)** (or Tizen Studio) to sign & install `.wgt` packages onto the TV.
+
+---
+
+## Part 1: Enable Developer Mode on Your Samsung TV
+
+1. Turn on your Samsung TV and open the **Apps** screen.
+2. Press **`1` `2` `3` `4` `5`** on your remote (use the `123` button on smart remotes).
+3. In the **Developer Mode** popup:
+   * Toggle **Developer Mode** to **ON**.
+   * Enter your **computer's local IP address** in **Host PC IP** (find it on macOS with `ipconfig getifaddr en0`, or `ipconfig` / `hostname -I` on Windows/Linux).
+   * Click **OK**.
+4. **Full restart the TV**: Hold the **Power** button on the remote until the TV shuts down and the Samsung logo reappears (or unplug power for 10 seconds and plug back in).
+
+---
+
+## Part 2: Build & Install the Minimal Home Launcher
+
+1. Clone this repository and package `MinimalHome.wgt`:
+   ```bash
+   git clone https://github.com/rajnikantpandey50/samsung-tv-home-remote.git
+   cd samsung-tv-home-remote
+   chmod +x launcher/build.sh
+   ./launcher/build.sh
+   ```
+   This creates `launcher/MinimalHome.wgt`.
+
+2. Find your TV's IP address (TV **Settings → General → Network → Network Status** or run `apps2samsung-cli scan`).
+
+3. Prepare a signing certificate (no Samsung account required on older Tizen models like Tizen 5.5; on Tizen 7+, omit `--tizen-cert public` to sign with a Samsung account):
+   ```bash
+   apps2samsung-cli cert --prepare --tizen-cert public
+   ```
+
+4. Install and launch **Minimal Home** on your TV:
+   ```bash
+   apps2samsung-cli install launcher/MinimalHome.wgt --tv <TV_IP> --tizen-cert public --launch
+   ```
+   *(If your TV is Tizen 7+ and rejects `--tizen-cert public`, run `apps2samsung-cli install launcher/MinimalHome.wgt --tv <TV_IP> --launch` and sign in via the browser prompt once.)*
+
+5. *(Optional)* Pin **Minimal Home** to slot #1 on your TV bar:
+   * Go to **Apps** → highlight **Minimal Home** → hold **OK** → **Add to Home** → **Move** it to the far left.
+
+---
+
+## Part 3: Using & Customizing Minimal Home
+
+* **Main Screen:**
+  * Shows your **Clock & Date** (or **Focused App Spotlight**), top-right quick icons, and a centered **Frosted Glass Shelf** of your favorite apps.
+  * **Left / Right** moves across the shelf; **Up** reaches top actions; **OK** launches the highlighted app.
+* **Bottom Drawer (`Down ▼` from the Shelf):**
+  * Displays **TV Inputs** (`Live TV`, `HDMI 1–3`), **Web Shortcuts**, and quick tools (**Photo Frame**, **All Apps**, **Home Settings**).
+  * Press **Up** or **Back** to close the drawer.
+* **Home Settings (Gear icon):**
+  * Change the **Home Title**
+  * Switch **Appearance**: *Dark Glass*, *Light Glass*, or *Auto (Sunset)*
+  * Switch **Top Area**: *Big Clock* vs *App Spotlight*, and toggle **Tile Labels**
+  * **Shelf Editor**: Pin/unpin apps to the glass shelf, reorder (`◀` / `▶`), and hide any unwanted/preinstalled apps.
+  * **Photo Frame (Immich):** Placeholder modal to save your Immich server URL (live slideshow support coming next).
+
+---
+
+## Part 4: Run the Primary Web Remote & Phone Keyboard
+
+The remote server runs on your computer and serves a mobile-friendly web remote on your local Wi-Fi—**no Samsung account or SmartThings app needed**.
+
+1. Start the server (auto-discovers your Samsung TV on the local network, or pass `--tv <TV_IP>` explicitly):
+   ```bash
+   python3 remote/server.py
+   ```
+   Optional flags:
+   ```bash
+   python3 remote/server.py --tv 192.168.0.101 --port 8888
+   ```
+   The terminal prints the URL to open:
+   * **On your phone (same Wi-Fi):** `http://<YOUR_MAC_IP>:8888`
+   * **On this computer:** `http://localhost:8888`
+
+2. **First-time pairing (once only):**
+   * Open the remote URL and tap **Pair / Connect**.
+   * When the TV pops up *"Allow PrimaryWebRemote?"*, select **Allow** with your physical remote.
+   * The pairing token is saved locally in `remote/token.txt` (gitignored).
+
+3. **Add to your Phone Home Screen:**
+   * **iOS Safari:** Share → **Add to Home Screen**
+   * **Android Chrome:** Menu (`⋮`) → **Add to Home screen**
+
+### Remote Features
+* **🏠 Home (Minimal Launcher):** Launches `Minimal Home` directly (`mH0m3L4unC.MinimalHome`) instead of Samsung Smart Hub / Samsung TV Plus. *(A separate **TV Hub** button is beside it if you need Samsung's stock menu.)*
+* **⏻ Power & Wake-on-LAN:** Powers the TV off when online, or sends a WoL magic packet when asleep/off.
+* **Full Controls:** D-pad + OK, Volume ＋/－ & Mute, Channel ▲/▼ & Channel List, Source/Input, TV Settings Menu, Back, Exit App, Info, Playback (`⏪ ⏯ ⏹ ⏩`), Color buttons, and Number Pad (`0–9`, `Prev Ch`, `Sleep`).
+* **Keyboard & URL Tab:**
+  * **Type on TV / Type + Enter:** Type or paste text from your phone/Mac directly into any open Samsung TV keyboard/search box.
+  * **Open Website on TV:** Launch `org.tizen.browser` straight to a URL without opening the on-screen keyboard.
+* **Mac/PC Keyboard Shortcuts** *(when not typing in a text box)*:
+  * `Arrow keys` = D-pad · `Enter` = OK · `Backspace` / `Esc` = Back · `Space` = Play/Pause · `+` / `-` = Volume · `M` = Mute · **`H`** = **Minimal Home**
+
+---
+
+## Tips & Troubleshooting
+
+* **Stop Samsung TV Plus from hijacking the screen:**
+  1. On Samsung's Home bar, highlight **Samsung TV Plus** → press **Down** (or hold **OK**) → **Remove** → **Disable**.
+  2. In TV **Settings → General → Smart Features** (or *Start Screen Options*), turn **OFF** *Autorun Samsung TV Plus* and *Autorun Smart Hub*.
+* **Physical Home Button Limitation:** Samsung hardcodes the physical remote's **Home** button to Samsung Smart Hub on non-rooted Tizen TVs. Using the Web Remote's **🏠 Home** button bypasses that and opens **Minimal Home** directly.
+* **Phone can't reach `http://<MAC_IP>:8888`:** Ensure your phone and computer are on the same Wi-Fi subnet and allow Python incoming connections if macOS/Windows firewall prompts.
+* **Known Issues / Roadmap:**
+  * Store app launching (`Netflix`, `YouTube`, etc.) from the Web Remote may exhibit latency on some Tizen models and is being investigated.
+  * Live **Immich Photo Frame** slideshow integration is planned next.
