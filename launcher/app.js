@@ -844,6 +844,10 @@
   function renderPhotoSheetControls() {
     document.getElementById('immich-url').value = prefs.immichUrl || '';
     document.getElementById('immich-key').value = prefs.immichKey || '';
+    var chooseBtn = document.getElementById('open-immich-albums');
+    if (chooseBtn) {
+      chooseBtn.textContent = 'Choose Albums (' + prefs.immichAlbumIds.length + ')';
+    }
 
     var ip = document.getElementById('immich-interval-pills');
     ip.innerHTML = '';
@@ -905,35 +909,52 @@
   function renderImmichAlbumsList() {
     var listEl = document.getElementById('immich-albums-list');
     listEl.innerHTML = '';
+    var chooseBtn = document.getElementById('open-immich-albums');
+    if (chooseBtn) chooseBtn.textContent = 'Choose Albums (' + prefs.immichAlbumIds.length + ')';
     if (!prefs.immichAlbums || !prefs.immichAlbums.length) {
-      listEl.innerHTML = '<div class="ed-sub" style="padding:8px 0;">No albums loaded yet. Enter URL &amp; API Key and press Connect &amp; Load Albums.</div>';
+      listEl.innerHTML = '<div class="ed-sub" style="padding:16px 0;">No albums loaded yet. Go back and press Connect &amp; Load Albums first.</div>';
       return;
     }
     prefs.immichAlbums.forEach(function (alb, idx) {
       var selected = prefs.immichAlbumIds.indexOf(alb.id) !== -1;
-      var row = document.createElement('div');
-      row.className = 'ed-row';
-      row.innerHTML = '<div><div class="ed-name">' + alb.name + '</div><div class="ed-sub">' + alb.count + ' items</div></div>';
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ed-btn s-nav';
-      btn.textContent = selected ? 'Selected ✓' : 'Select';
-      if (selected) btn.style.color = '#34D399';
-      btn.addEventListener('click', function () {
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'alb-card s-nav' + (selected ? ' selected' : '');
+      card.innerHTML =
+        '<div><div class="alb-title">' + alb.name + '</div><div class="alb-count">' + alb.count + ' items</div></div>' +
+        '<div class="alb-check">' + (selected ? '☑' : '☐') + '</div>';
+      card.addEventListener('click', function () {
         var i = prefs.immichAlbumIds.indexOf(alb.id);
         if (i !== -1) prefs.immichAlbumIds.splice(i, 1);
         else prefs.immichAlbumIds.push(alb.id);
         savePrefs();
         setImmichStatus(prefs.immichAlbumIds.length + ' album(s) selected');
         renderImmichAlbumsList();
-        sheetItems = collectSheetItems('sheet-photo');
-        var rows = listEl.querySelectorAll('.ed-btn');
-        if (rows[idx]) sheetIdx = Math.max(0, sheetItems.indexOf(rows[idx]));
+        sheetItems = collectSheetItems('sheet-albums');
+        var cards = listEl.querySelectorAll('.alb-card');
+        if (cards[idx]) sheetIdx = Math.max(0, sheetItems.indexOf(cards[idx]));
         applyFocus();
       });
-      row.appendChild(btn);
-      listEl.appendChild(row);
+      listEl.appendChild(card);
     });
+  }
+
+  function openAlbumsSheet() {
+    if (activeSheet === 'sheet-photo') {
+      savePhotoFieldsFromInputs();
+      document.getElementById('sheet-photo').className = 'layer sheet';
+    }
+    renderImmichAlbumsList();
+    activeSheet = 'sheet-albums';
+    document.getElementById('sheet-albums').className = 'layer sheet open';
+    sheetItems = collectSheetItems('sheet-albums');
+    sheetIdx = sheetItems.length > 3 ? 3 : 0;
+    applyFocus();
+  }
+
+  function closeAlbumsSheet() {
+    document.getElementById('sheet-albums').className = 'layer sheet';
+    openPhotoSheet();
   }
 
   function savePhotoFieldsFromInputs() {
@@ -981,9 +1002,13 @@
     prefs.immichAlbums = out;
     savePrefs();
     setImmichStatus('Loaded ' + out.length + ' albums (' + prefs.immichAlbumIds.length + ' selected)');
-    renderImmichAlbumsList();
-    sheetItems = collectSheetItems('sheet-photo');
-    applyFocus();
+    renderPhotoSheetControls();
+    if (out.length > 0 && prefs.immichAlbumIds.length === 0) {
+      openAlbumsSheet();
+    } else {
+      sheetItems = collectSheetItems('sheet-photo');
+      applyFocus();
+    }
   }
 
   function shuffleArray(arr) {
@@ -1177,8 +1202,51 @@
     applyFocus();
   }
 
+  function moveSheetFocus(dx, dy) {
+    if (!sheetItems.length) return;
+    var cur = sheetItems[sheetIdx] || sheetItems[0];
+    var r = cur.getBoundingClientRect();
+    var cx = r.left + r.width / 2;
+    var cy = r.top + r.height / 2;
+    var bestIdx = -1;
+    var bestScore = Infinity;
+
+    for (var i = 0; i < sheetItems.length; i++) {
+      if (i === sheetIdx) continue;
+      var el = sheetItems[i];
+      if (el.offsetParent === null) continue;
+      var cr = el.getBoundingClientRect();
+      var nx = cr.left + cr.width / 2;
+      var ny = cr.top + cr.height / 2;
+      var vx = nx - cx;
+      var vy = ny - cy;
+
+      if (dx !== 0) {
+        if (dx > 0 && vx <= 6) continue;
+        if (dx < 0 && vx >= -6) continue;
+        if (Math.abs(vy) > Math.max(r.height, cr.height) * 0.9) continue;
+        var scoreH = Math.abs(vx) + Math.abs(vy) * 4;
+        if (scoreH < bestScore) { bestScore = scoreH; bestIdx = i; }
+      } else if (dy !== 0) {
+        if (dy > 0 && vy <= 6) continue;
+        if (dy < 0 && vy >= -6) continue;
+        var scoreV = Math.abs(vy) + Math.abs(vx) * 2.2;
+        if (scoreV < bestScore) { bestScore = scoreV; bestIdx = i; }
+      }
+    }
+
+    if (bestIdx !== -1) {
+      sheetIdx = bestIdx;
+      applyFocus();
+    }
+  }
+
   function closeSheet() {
     if (!activeSheet) return;
+    if (activeSheet === 'sheet-albums') {
+      closeAlbumsSheet();
+      return;
+    }
     if (activeSheet === 'sheet-settings') {
       prefs.title = document.getElementById('input-title').value.trim() || 'Home';
       savePrefs();
@@ -1240,17 +1308,11 @@
     }
 
     if (activeSheet) {
-      if (k === 37 || k === 38) {
-        if (isInput && k === 37) return;
-        e.preventDefault();
-        sheetIdx = Math.max(0, sheetIdx - 1);
-        applyFocus();
-      } else if (k === 39 || k === 40) {
-        if (isInput && k === 39) return;
-        e.preventDefault();
-        sheetIdx = Math.min(sheetItems.length - 1, sheetIdx + 1);
-        applyFocus();
-      } else if (k === 13 && !isInput && sheetItems[sheetIdx]) {
+      if (k === 37) { if (!isInput) { e.preventDefault(); moveSheetFocus(-1, 0); } return; }
+      if (k === 39) { if (!isInput) { e.preventDefault(); moveSheetFocus(1, 0); } return; }
+      if (k === 38) { e.preventDefault(); moveSheetFocus(0, -1); return; }
+      if (k === 40) { e.preventDefault(); moveSheetFocus(0, 1); return; }
+      if (k === 13 && !isInput && sheetItems[sheetIdx]) {
         e.preventDefault();
         sheetItems[sheetIdx].click();
       }
@@ -1313,6 +1375,26 @@
   });
 
   document.getElementById('load-immich-albums').addEventListener('click', loadImmichAlbums);
+  document.getElementById('open-immich-albums').addEventListener('click', openAlbumsSheet);
+  document.getElementById('close-albums').addEventListener('click', closeAlbumsSheet);
+  document.getElementById('albums-select-all').addEventListener('click', function () {
+    prefs.immichAlbumIds = prefs.immichAlbums.map(function (a) { return a.id; });
+    savePrefs();
+    setImmichStatus(prefs.immichAlbumIds.length + ' album(s) selected');
+    renderImmichAlbumsList();
+    sheetItems = collectSheetItems('sheet-albums');
+    sheetIdx = 0;
+    applyFocus();
+  });
+  document.getElementById('albums-clear-all').addEventListener('click', function () {
+    prefs.immichAlbumIds = [];
+    savePrefs();
+    setImmichStatus('0 album(s) selected');
+    renderImmichAlbumsList();
+    sheetItems = collectSheetItems('sheet-albums');
+    sheetIdx = 1;
+    applyFocus();
+  });
   document.getElementById('start-immich').addEventListener('click', startPhotoFrame);
 
   document.getElementById('btn-reset').addEventListener('click', function () {

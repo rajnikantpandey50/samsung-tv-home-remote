@@ -139,7 +139,10 @@
           <input id="immich-key" class="s-input s-nav" type="text" placeholder="Paste API key (use Web Remote Keyboard)">
         </div>
         <div class="s-group" style="display:flex; align-items:center; justify-content:space-between;">
-          <button id="load-immich-albums" class="s-pill active s-nav" type="button" style="margin:0;">Connect &amp; Load Albums</button>
+          <div>
+            <button id="load-immich-albums" class="s-pill active s-nav" type="button" style="margin:0 12px 0 0;">Connect &amp; Load Albums</button>
+            <button id="open-immich-albums" class="s-pill s-nav" type="button" style="margin:0;">Choose Albums (0)</button>
+          </div>
           <span id="immich-status" class="ed-sub">Enter URL and API key, then load albums.</span>
         </div>
         <div class="s-group">
@@ -150,11 +153,21 @@
           <div class="s-label">Display &amp; Auto-Screensaver</div>
           <div id="immich-options-pills" class="s-pills"></div>
         </div>
-        <div class="s-group">
-          <div class="s-label">Select Albums for Photo Frame</div>
-          <div id="immich-albums-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="sheet-albums" class="layer sheet">
+    <div class="sheet-box">
+      <div class="sheet-head">
+        <h2>Select Immich Albums</h2>
+        <div>
+          <button id="albums-select-all" class="sheet-btn s-nav" type="button" style="margin-right:8px;">Select All</button>
+          <button id="albums-clear-all" class="sheet-btn s-nav" type="button" style="margin-right:8px;">Clear</button>
+          <button id="close-albums" class="sheet-btn primary s-nav" type="button">Done</button>
         </div>
       </div>
+      <div id="immich-albums-list" class="sheet-body albums-grid"></div>
     </div>
   </div>
 

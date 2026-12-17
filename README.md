@@ -121,7 +121,7 @@ The remote server runs on your computer and serves a mobile-friendly web remote 
 ### Remote Features
 * **🏠 Home (Minimal Launcher):** Launches `Minimal Home` directly (`mH0m3L4unC.MinimalHome`) instead of Samsung Smart Hub / Samsung TV Plus. *(A separate **TV Hub** button is beside it if you need Samsung's stock menu.)*
 * **⏻ Power & Wake-on-LAN:** Powers the TV off when online, or sends a WoL magic packet when asleep/off.
-* **Full Controls:** D-pad + OK, Volume ＋/－ & Mute, Channel ▲/▼ & Channel List, Source/Input, TV Settings Menu, Back, Exit App, Info, Playback (`⏪ ⏯ ⏹ ⏩`), Color buttons, and Number Pad (`0–9`, `Prev Ch`, `Sleep`).
+* **Full Controls:** D-pad + OK **or Touchpad mode** (swipe to navigate, tap = OK, 2-finger tap = Back), Volume ＋/－ & Mute, Channel ▲/▼ & Channel List, Source/Input, TV Settings Menu, Back, Exit App, Info, Playback (`⏪ ⏯ ⏹ ⏩`), Color buttons, and Number Pad (`0–9`, `Prev Ch`, `Sleep`).
 * **Keyboard & URL Tab:**
   * **Type on TV / Type + Enter:** Type or paste text from your phone/Mac directly into any open Samsung TV keyboard/search box.
   * **Open Website on TV:** Launch `org.tizen.browser` straight to a URL without opening the on-screen keyboard.

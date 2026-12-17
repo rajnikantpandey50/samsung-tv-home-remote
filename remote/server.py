@@ -617,6 +617,17 @@ def build_html(tv_ip, launcher_id):
   .dpad .ok-btn {{ background: var(--accent); border-color: var(--accent); color: #fff; font-size: 15px; border-radius: 50%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; }}
   .dpad .empty {{ visibility: hidden; }}
 
+  .pad-toggle {{ display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; background: #10141e; padding: 4px; border-radius: 10px; border: 1px solid var(--border); }}
+  .pad-toggle button {{ border: 0; background: transparent; padding: 6px; font-size: 12px; color: var(--muted); border-radius: 8px; }}
+  .pad-toggle button.active {{ background: var(--btn-hi); color: #fff; }}
+  .touchpad {{ height: 210px; border-radius: 18px; background: linear-gradient(160deg, #1a2030, #10141f); border: 1.5px solid rgba(255,255,255,0.14); position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; cursor: grab; overflow: hidden; }}
+  .touchpad:active {{ border-color: var(--accent); }}
+  .tp-guide {{ text-align: center; color: var(--muted); font-size: 13px; pointer-events: none; line-height: 1.6; }}
+  .tp-flash {{ position: absolute; padding: 8px 18px; border-radius: 999px; background: rgba(59,130,246,0.9); color: #fff; font-size: 16px; font-weight: 700; opacity: 0; transition: opacity 0.18s; pointer-events: none; }}
+  .tp-flash.show {{ opacity: 1; }}
+  .tp-rockers {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }}
+  .hidden {{ display: none !important; }}
+
   .nav-row {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }}
   .media-row {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }}
   .color-row {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }}
@@ -665,7 +676,12 @@ def build_html(tv_ip, launcher_id):
 
   <div id="pane-remote" class="pane active">
     <div class="card">
-      <div class="remote-split">
+      <div class="pad-toggle">
+        <button id="mode-dpad" class="active" onclick="setPadMode('dpad')">D-Pad</button>
+        <button id="mode-touch" onclick="setPadMode('touch')">Touchpad</button>
+      </div>
+
+      <div id="dpad-view" class="remote-split">
         <div class="rocker">
           <button data-hold="KEY_VOLUP" onclick="sendKey('KEY_VOLUP')">＋</button>
           <div class="lbl">VOL</div>
@@ -688,6 +704,22 @@ def build_html(tv_ip, launcher_id):
           <button data-hold="KEY_CHUP" onclick="sendKey('KEY_CHUP')">▲</button>
           <div class="lbl">CH</div>
           <button data-hold="KEY_CHDOWN" onclick="sendKey('KEY_CHDOWN')">▼</button>
+        </div>
+      </div>
+
+      <div id="touch-view" class="hidden">
+        <div id="touchpad" class="touchpad">
+          <div class="tp-guide">
+            <div style="font-size:15px; color:var(--text); font-weight:600; margin-bottom:4px;">Swipe anywhere to navigate</div>
+            <div>Tap = OK &nbsp;·&nbsp; 2-finger tap = Back</div>
+          </div>
+          <div id="tp-flash" class="tp-flash"></div>
+        </div>
+        <div class="tp-rockers">
+          <button data-hold="KEY_VOLUP" onclick="sendKey('KEY_VOLUP')">Vol ＋</button>
+          <button data-hold="KEY_VOLDOWN" onclick="sendKey('KEY_VOLDOWN')">Vol －</button>
+          <button data-hold="KEY_CHUP" onclick="sendKey('KEY_CHUP')">CH ▲</button>
+          <button data-hold="KEY_CHDOWN" onclick="sendKey('KEY_CHDOWN')">CH ▼</button>
         </div>
       </div>
 
@@ -887,6 +919,88 @@ function clearBox() {{
   txtEl.value = '';
   txtEl.focus();
 }}
+
+function setPadMode(mode) {{
+  const isTouch = mode === 'touch';
+  document.getElementById('mode-dpad').classList.toggle('active', !isTouch);
+  document.getElementById('mode-touch').classList.toggle('active', isTouch);
+  document.getElementById('dpad-view').classList.toggle('hidden', isTouch);
+  document.getElementById('touch-view').classList.toggle('hidden', !isTouch);
+  try {{ localStorage.setItem('tv_pad_mode', mode); }} catch (e) {{}}
+}}
+try {{
+  if (localStorage.getItem('tv_pad_mode') === 'touch') setPadMode('touch');
+}} catch (e) {{}}
+
+/* Touchpad swipe-to-navigate + tap-to-OK */
+(function initTouchpad() {{
+  const pad = document.getElementById('touchpad');
+  const flashEl = document.getElementById('tp-flash');
+  let active = false, lastX = 0, lastY = 0, moved = false, twoFinger = false, flashTimer = null;
+  const STEP = 34;
+
+  function showFlash(txt) {{
+    flashEl.textContent = txt;
+    flashEl.classList.add('show');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => flashEl.classList.remove('show'), 260);
+  }}
+
+  function handleMove(x, y) {{
+    if (!active || twoFinger) return;
+    const dx = x - lastX;
+    const dy = y - lastY;
+    if (Math.abs(dx) < STEP && Math.abs(dy) < STEP) return;
+    moved = true;
+    lastX = x;
+    lastY = y;
+    if (Math.abs(dx) >= Math.abs(dy)) {{
+      if (dx > 0) {{ sendKey('KEY_RIGHT'); showFlash('▶'); }}
+      else {{ sendKey('KEY_LEFT'); showFlash('◀'); }}
+    }} else {{
+      if (dy > 0) {{ sendKey('KEY_DOWN'); showFlash('▼'); }}
+      else {{ sendKey('KEY_UP'); showFlash('▲'); }}
+    }}
+  }}
+
+  pad.addEventListener('touchstart', (e) => {{
+    e.preventDefault();
+    active = true;
+    moved = false;
+    twoFinger = e.touches.length >= 2;
+    lastX = e.touches[0].clientX;
+    lastY = e.touches[0].clientY;
+  }}, {{ passive: false }});
+
+  pad.addEventListener('touchmove', (e) => {{
+    e.preventDefault();
+    if (e.touches.length) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+  }}, {{ passive: false }});
+
+  pad.addEventListener('touchend', (e) => {{
+    e.preventDefault();
+    if (!active) return;
+    active = false;
+    if (!moved) {{
+      if (twoFinger) {{ sendKey('KEY_RETURN'); showFlash('Back'); }}
+      else {{ sendKey('KEY_ENTER'); showFlash('OK'); }}
+    }}
+  }}, {{ passive: false }});
+
+  pad.addEventListener('mousedown', (e) => {{
+    active = true;
+    moved = false;
+    twoFinger = false;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  }});
+  window.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+  window.addEventListener('mouseup', () => {{
+    if (!active) return;
+    active = false;
+    if (!moved) {{ sendKey('KEY_ENTER'); showFlash('OK'); }}
+  }});
+}})();
 
 /* Hold-to-repeat on D-pad, Volume, and Channel buttons */
 document.querySelectorAll('button[data-hold]').forEach((btn) => {{

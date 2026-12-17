@@ -649,3 +649,38 @@ button {
   transition: opacity 0.4s;
 }
 #pf-hint.show { opacity: 1; }
+
+/* 2-Column Album Picker Grid */
+.albums-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  padding-top: 4px;
+}
+.alb-card {
+  width: 510px;
+  margin: 0 20px 14px 0;
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.06);
+  border: 3px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+.alb-card:nth-child(2n) { margin-right: 0; }
+.night .alb-card { background: rgba(255, 255, 255, 0.07); color: #F5F5F7; }
+.alb-card.selected { border-color: #34D399; }
+.alb-card.focus {
+  background: #FFFFFF;
+  color: #1D1D1F;
+  border-color: #FFFFFF;
+}
+.alb-card.focus .alb-count { color: #475569; }
+.alb-title { font-size: 24px; font-weight: 600; max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alb-count { font-size: 18px; color: #6E6E73; margin-top: 3px; }
+.night .alb-count { color: rgba(245, 245, 247, 0.58); }
+.alb-check { font-size: 22px; font-weight: 700; color: #6E6E73; }
+.alb-card.selected .alb-check { color: #10B981; }
+.alb-card.focus .alb-check { color: #1D1D1F; }
