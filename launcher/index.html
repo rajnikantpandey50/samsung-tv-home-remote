@@ -33,6 +33,14 @@
         <div class="spot-title" id="spot-title"></div>
         <div class="spot-sub" id="spot-sub"></div>
       </div>
+
+      <!-- Embedded Home Screen Photo Frame -->
+      <div id="home-frame">
+        <img id="hf-img-a" class="hf-img" alt="">
+        <img id="hf-img-b" class="hf-img" alt="">
+        <div id="hf-scrim"></div>
+        <div id="hf-meta"></div>
+      </div>
     </div>
 
     <!-- Bottom Glass Shelf Platter & Tiles -->
@@ -176,13 +184,17 @@
     <img id="pf-img-a" class="pf-img" alt="">
     <img id="pf-img-b" class="pf-img" alt="">
     <div id="pf-scrim"></div>
+    <button id="pf-settings-btn" class="round-btn" type="button" title="Photo Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="tip">Photo Settings</span>
+    </button>
     <div id="pf-overlay">
       <div id="pf-clock">12:00</div>
       <div id="pf-date">Thursday, 17 December</div>
       <div id="pf-meta"></div>
     </div>
-    <div id="pf-paused">Paused · Press ▼ for Settings</div>
-    <div id="pf-hint">◀ ▶ Next / Prev &nbsp;·&nbsp; OK Pause &nbsp;·&nbsp; ▲ Info &nbsp;·&nbsp; ▼ Settings &nbsp;·&nbsp; Back Exit</div>
+    <div id="pf-paused">Paused</div>
+    <div id="pf-hint">◀ ▶ Next / Prev &nbsp;·&nbsp; OK Pause &nbsp;·&nbsp; ▲ Settings &nbsp;·&nbsp; ▼ Info &nbsp;·&nbsp; Back Exit</div>
   </div>
 
   <div id="toast"></div>

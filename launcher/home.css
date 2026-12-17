@@ -197,7 +197,7 @@ button {
   position: absolute;
   left: 84px;
   top: 290px;
-  max-width: 1300px;
+  max-width: 710px;
   display: none;
 }
 .mode-spotlight #hero-spotlight { display: block; }
@@ -210,17 +210,70 @@ button {
   margin-bottom: 14px;
 }
 .spot-title {
-  font-size: 96px;
+  font-size: 76px;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.05;
   color: #1D1D1F;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .spot-sub {
-  font-size: 34px;
+  font-size: 30px;
   font-weight: 400;
   color: #6E6E73;
+}
+
+/* Embedded Home Screen Photo Frame in Right Empty Space */
+#home-frame {
+  position: absolute;
+  left: 840px;
+  top: 162px;
+  width: 996px;
+  height: 590px;
+  border-radius: 32px;
+  overflow: hidden;
+  background: rgba(16, 18, 26, 0.72);
+  border: 3px solid rgba(255, 255, 255, 0.16);
+  display: none;
+}
+#home-frame.active { display: block; }
+.hf-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  -webkit-transition: opacity 0.8s ease;
+  transition: opacity 0.8s ease;
+}
+#home-frame.fit-contain .hf-img {
+  object-fit: contain;
+  background: #0B0C10;
+}
+.hf-img.visible { opacity: 1; }
+#hf-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 130px;
+  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 100%);
+  pointer-events: none;
+}
+#hf-meta {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  bottom: 22px;
+  font-size: 22px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 .night .spot-title { color: #F5F5F7; }
 .night .spot-sub { color: rgba(245, 245, 247, 0.66); }
@@ -634,6 +687,23 @@ button {
   display: none;
 }
 #photo-saver.paused #pf-paused { display: block; }
+#pf-settings-btn {
+  position: absolute;
+  top: 48px;
+  right: 84px;
+  z-index: 60;
+  background: rgba(20, 22, 28, 0.65);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
+}
+#pf-settings-btn .tip {
+  color: #FFFFFF;
+}
+#pf-settings-btn.focus {
+  background: #FFFFFF;
+  color: #1D1D1F;
+  border-color: #FFFFFF;
+}
 #pf-hint {
   position: absolute;
   right: 84px;

@@ -59,6 +59,7 @@
     immichShuffle: true,
     immichFit: 'contain',
     immichOverlay: true,
+    immichHomeFrame: true,
     immichIdle: 0,
     sites: [
       { name: 'YouTube Web', url: 'https://www.youtube.com/' },
@@ -113,6 +114,7 @@
           immichShuffle: p.immichShuffle !== false,
           immichFit: p.immichFit === 'cover' ? 'cover' : 'contain',
           immichOverlay: p.immichOverlay !== false,
+          immichHomeFrame: p.immichHomeFrame !== false,
           immichIdle: typeof p.immichIdle === 'number' ? p.immichIdle : 0,
           sites: Array.isArray(p.sites) ? p.sites : DEFAULT_PREFS.sites.slice()
         };
@@ -133,6 +135,7 @@
       immichShuffle: true,
       immichFit: 'contain',
       immichOverlay: true,
+      immichHomeFrame: true,
       immichIdle: 0,
       sites: DEFAULT_PREFS.sites.slice()
     };
@@ -241,7 +244,7 @@
       {
         tip: 'Photo Frame',
         svg: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>',
-        fn: openPhotoSheet
+        fn: launchOrConfigurePhotoFrame
       },
       {
         tip: 'Add Website',
@@ -772,6 +775,7 @@
 
   var pfActive = false;
   var pfPaused = false;
+  var pfFocusSettings = false;
   var pfLoading = false;
   var pfGen = 0;
   var pfPhotos = [];
@@ -782,6 +786,15 @@
   var pfSlot = 'a';
   var pfUrls = { a: '', b: '' };
   var pfActiveXhr = null;
+
+  /* Embedded Home Screen Photo Frame state */
+  var hfGen = 0;
+  var hfPhotos = [];
+  var hfIndex = 0;
+  var hfTimer = 0;
+  var hfSlot = 'a';
+  var hfUrls = { a: '', b: '' };
+  var hfXhr = null;
 
   function cleanImmichBase(url) {
     var u = String(url || '').trim().replace(/\/+$/, '');
@@ -815,26 +828,40 @@
     xhr.send();
   }
 
-  function immichBlob(path, apiKey, onOk, onErr) {
+  function immichBlob(path, apiKey, onOk, onErr, slotRef) {
     var base = cleanImmichBase(prefs.immichUrl);
-    if (pfActiveXhr) { try { pfActiveXhr.abort(); } catch (e) {} }
+    if (!slotRef) {
+      if (pfActiveXhr) { try { pfActiveXhr.abort(); } catch (e) {} }
+    } else if (hfXhr) {
+      try { hfXhr.abort(); } catch (e) {}
+    }
     var xhr = new XMLHttpRequest();
-    pfActiveXhr = xhr;
+    if (!slotRef) pfActiveXhr = xhr;
+    else hfXhr = xhr;
     xhr.open('GET', base + path, true);
     xhr.timeout = 15000;
     xhr.responseType = 'blob';
     xhr.setRequestHeader('x-api-key', apiKey);
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
-      if (pfActiveXhr === xhr) pfActiveXhr = null;
+      if (!slotRef && pfActiveXhr === xhr) pfActiveXhr = null;
+      if (slotRef && hfXhr === xhr) hfXhr = null;
       if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
         onOk(xhr.response);
       } else {
         onErr('Failed to load photo (' + xhr.status + ')');
       }
     };
-    xhr.onerror = function () { if (pfActiveXhr === xhr) pfActiveXhr = null; onErr('Photo download error'); };
-    xhr.ontimeout = function () { if (pfActiveXhr === xhr) pfActiveXhr = null; onErr('Photo download timeout'); };
+    xhr.onerror = function () {
+      if (!slotRef && pfActiveXhr === xhr) pfActiveXhr = null;
+      if (slotRef && hfXhr === xhr) hfXhr = null;
+      onErr('Photo download error');
+    };
+    xhr.ontimeout = function () {
+      if (!slotRef && pfActiveXhr === xhr) pfActiveXhr = null;
+      if (slotRef && hfXhr === xhr) hfXhr = null;
+      onErr('Photo download timeout');
+    };
     xhr.send();
   }
 
@@ -878,6 +905,8 @@
     var op = document.getElementById('immich-options-pills');
     op.innerHTML = '';
     var opts = [
+      { lbl: 'Home Frame: On', active: prefs.immichHomeFrame, fn: function () { prefs.immichHomeFrame = true; } },
+      { lbl: 'Home Frame: Off', active: !prefs.immichHomeFrame, fn: function () { prefs.immichHomeFrame = false; } },
       { lbl: 'Order: Shuffle', active: prefs.immichShuffle, fn: function () { prefs.immichShuffle = true; } },
       { lbl: 'Order: In Order', active: !prefs.immichShuffle, fn: function () { prefs.immichShuffle = false; } },
       { lbl: 'Fit: Full Photo', active: prefs.immichFit === 'contain', fn: function () { prefs.immichFit = 'contain'; } },
@@ -1030,22 +1059,7 @@
     }
   }
 
-  function startPhotoFrame() {
-    if (activeSheet === 'sheet-photo') savePhotoFieldsFromInputs();
-    if (!prefs.immichUrl || !prefs.immichKey) {
-      showToast('Configure Immich URL & API key first');
-      openPhotoSheet();
-      return;
-    }
-    if (!prefs.immichAlbumIds || prefs.immichAlbumIds.length === 0) {
-      showToast('Select at least one album');
-      if (activeSheet !== 'sheet-photo') openPhotoSheet();
-      return;
-    }
-
-    if (pfLoading) return;
-    pfLoading = true;
-    showToast('Loading photos from Immich...');
+  function fetchImmichAssets(onDone, onErr) {
     var ids = prefs.immichAlbumIds.slice();
     var collected = [];
     var seenAssets = {};
@@ -1078,27 +1092,118 @@
     function finishAlbumFetch() {
       doneCount++;
       if (doneCount < ids.length) return;
-      pfLoading = false;
       if (collected.length === 0) {
-        showToast(firstErr || 'No photos found in selected albums');
+        onErr(firstErr || 'No photos found in selected albums');
         return;
       }
       if (prefs.immichShuffle) shuffleArray(collected);
       else collected.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+      onDone(collected);
+    }
+  }
 
+  function stopHomeFrame() {
+    hfGen++;
+    clearTimeout(hfTimer);
+    if (hfXhr) { try { hfXhr.abort(); } catch (e) {} hfXhr = null; }
+    var el = document.getElementById('home-frame');
+    if (el) el.className = '';
+    var a = document.getElementById('hf-img-a');
+    var b = document.getElementById('hf-img-b');
+    if (a) { a.classList.remove('visible'); a.removeAttribute('src'); }
+    if (b) { b.classList.remove('visible'); b.removeAttribute('src'); }
+    if (hfUrls.a) { URL.revokeObjectURL(hfUrls.a); hfUrls.a = ''; }
+    if (hfUrls.b) { URL.revokeObjectURL(hfUrls.b); hfUrls.b = ''; }
+  }
+
+  function startHomeFrame() {
+    stopHomeFrame();
+    if (!prefs.immichHomeFrame || !prefs.immichUrl || !prefs.immichKey || !prefs.immichAlbumIds || !prefs.immichAlbumIds.length) {
+      return;
+    }
+    if (pfActive || document.hidden) return;
+    var gen = hfGen;
+    var el = document.getElementById('home-frame');
+    el.className = 'active' + (prefs.immichFit === 'contain' ? ' fit-contain' : '');
+
+    fetchImmichAssets(function (collected) {
+      if (gen !== hfGen || pfActive || document.hidden || !prefs.immichHomeFrame) return;
+      hfPhotos = collected;
+      hfIndex = 0;
+      showHomePhotoAt(0, gen);
+    }, function () {});
+  }
+
+  function showHomePhotoAt(idx, gen) {
+    if (gen !== hfGen || pfActive || document.hidden || !prefs.immichHomeFrame || !hfPhotos.length) return;
+    clearTimeout(hfTimer);
+    hfIndex = ((idx % hfPhotos.length) + hfPhotos.length) % hfPhotos.length;
+    var item = hfPhotos[hfIndex];
+
+    immichBlob('/api/assets/' + encodeURIComponent(item.id) + '/thumbnail?size=preview', prefs.immichKey, function (blob) {
+      if (gen !== hfGen || pfActive || document.hidden || !prefs.immichHomeFrame) return;
+      var nextSlot = hfSlot === 'a' ? 'b' : 'a';
+      var nextImg = document.getElementById('hf-img-' + nextSlot);
+      var prevImg = document.getElementById('hf-img-' + hfSlot);
+      var objUrl = URL.createObjectURL(blob);
+
+      nextImg.onload = function () {
+        if (gen !== hfGen || pfActive || document.hidden) { URL.revokeObjectURL(objUrl); return; }
+        nextImg.classList.add('visible');
+        prevImg.classList.remove('visible');
+        if (hfUrls[nextSlot]) URL.revokeObjectURL(hfUrls[nextSlot]);
+        hfUrls[nextSlot] = objUrl;
+        hfSlot = nextSlot;
+        document.getElementById('hf-meta').textContent = prefs.immichOverlay ? formatPhotoMeta(item) : '';
+        hfTimer = setTimeout(function () { showHomePhotoAt(hfIndex + 1, gen); }, prefs.immichInterval * 1000);
+      };
+      nextImg.onerror = function () {
+        URL.revokeObjectURL(objUrl);
+        if (gen === hfGen) hfTimer = setTimeout(function () { showHomePhotoAt(hfIndex + 1, gen); }, 2500);
+      };
+      nextImg.src = objUrl;
+    }, function () {
+      if (gen === hfGen) hfTimer = setTimeout(function () { showHomePhotoAt(hfIndex + 1, gen); }, 4000);
+    }, true);
+  }
+
+  function startPhotoFrame() {
+    if (activeSheet === 'sheet-photo') savePhotoFieldsFromInputs();
+    if (!prefs.immichUrl || !prefs.immichKey) {
+      showToast('Configure Immich URL & API key first');
+      openPhotoSheet();
+      return;
+    }
+    if (!prefs.immichAlbumIds || prefs.immichAlbumIds.length === 0) {
+      showToast('Select at least one album');
+      if (activeSheet !== 'sheet-photo') openPhotoSheet();
+      return;
+    }
+
+    if (pfLoading) return;
+    pfLoading = true;
+    showToast('Loading photos from Immich...');
+
+    fetchImmichAssets(function (collected) {
+      pfLoading = false;
       if (activeSheet) closeSheet();
+      stopHomeFrame();
       pfGen++;
       clearTimeout(pfTimer);
       clearTimeout(pfIdleTimer);
       pfPhotos = collected;
       pfIndex = 0;
       pfPaused = false;
+      pfFocusSettings = false;
       pfActive = true;
       updatePhotoFrameClasses();
       document.getElementById('photo-saver').classList.add('open');
       showPhotoHint();
       showPhotoAt(0, true);
-    }
+    }, function (err) {
+      pfLoading = false;
+      showToast(err);
+    });
   }
 
   function updatePhotoFrameClasses() {
@@ -1109,6 +1214,8 @@
     if (prefs.immichFit === 'cover') cls.push('fit-cover');
     if (!prefs.immichOverlay) cls.push('hide-overlay');
     el.className = cls.join(' ');
+    var sb = document.getElementById('pf-settings-btn');
+    if (sb) sb.className = 'round-btn' + (pfFocusSettings ? ' focus' : '');
   }
 
   function showPhotoHint() {
@@ -1186,6 +1293,7 @@
     if (!pfActive) return;
     pfActive = false;
     pfPaused = false;
+    pfFocusSettings = false;
     pfGen++;
     clearTimeout(pfTimer);
     clearTimeout(pfHintTimer);
@@ -1198,6 +1306,7 @@
     if (pfUrls.b) { URL.revokeObjectURL(pfUrls.b); pfUrls.b = ''; }
     updatePhotoFrameClasses();
     resetIdleTimer();
+    startHomeFrame();
   }
 
   function resetIdleTimer() {
@@ -1269,6 +1378,7 @@
       applyLook();
     } else if (activeSheet === 'sheet-photo') {
       savePhotoFieldsFromInputs();
+      startHomeFrame();
     }
     document.getElementById(activeSheet).className = 'layer sheet';
     activeSheet = '';
@@ -1286,24 +1396,50 @@
 
     if (pfActive) {
       if (k === 10009 || k === 27 || k === 8) { e.preventDefault(); stopPhotoFrame(); return; }
-      if (k === 37) { e.preventDefault(); pfGen++; showPhotoAt(pfIndex - 1, true); showPhotoHint(); return; }
-      if (k === 39) { e.preventDefault(); pfGen++; showPhotoAt(pfIndex + 1, true); showPhotoHint(); return; }
       if (k === 38) {
         e.preventDefault();
-        prefs.immichOverlay = !prefs.immichOverlay;
-        savePrefs();
+        pfFocusSettings = true;
         updatePhotoFrameClasses();
+        return;
+      }
+      if (k === 40) {
+        e.preventDefault();
+        if (pfFocusSettings) {
+          pfFocusSettings = false;
+          updatePhotoFrameClasses();
+        } else {
+          prefs.immichOverlay = !prefs.immichOverlay;
+          savePrefs();
+          updatePhotoFrameClasses();
+          showPhotoHint();
+        }
+        return;
+      }
+      if (k === 37) {
+        e.preventDefault();
+        pfFocusSettings = false;
+        updatePhotoFrameClasses();
+        pfGen++;
+        showPhotoAt(pfIndex - 1, true);
         showPhotoHint();
         return;
       }
-      if (k === 40 || k === 403) {
+      if (k === 39) {
         e.preventDefault();
-        stopPhotoFrame();
-        openPhotoSheet();
+        pfFocusSettings = false;
+        updatePhotoFrameClasses();
+        pfGen++;
+        showPhotoAt(pfIndex + 1, true);
+        showPhotoHint();
         return;
       }
       if (k === 13 || k === 10252 || k === 415 || k === 19) {
         e.preventDefault();
+        if (k === 13 && pfFocusSettings) {
+          stopPhotoFrame();
+          openPhotoSheet();
+          return;
+        }
         pfPaused = !pfPaused;
         updatePhotoFrameClasses();
         if (pfPaused) {
@@ -1423,6 +1559,10 @@
     applyFocus();
   });
   document.getElementById('start-immich').addEventListener('click', startPhotoFrame);
+  document.getElementById('pf-settings-btn').addEventListener('click', function () {
+    stopPhotoFrame();
+    openPhotoSheet();
+  });
 
   document.getElementById('btn-reset').addEventListener('click', function () {
     prefs = {
@@ -1440,6 +1580,7 @@
       immichShuffle: true,
       immichFit: 'contain',
       immichOverlay: true,
+      immichHomeFrame: true,
       immichIdle: 0,
       sites: DEFAULT_PREFS.sites.slice()
     };
@@ -1460,6 +1601,14 @@
     } catch (e) {}
   }
 
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      stopHomeFrame();
+    } else if (!pfActive) {
+      startHomeFrame();
+    }
+  });
+
   scaleStage();
   window.addEventListener('resize', scaleStage);
   applyLook();
@@ -1467,4 +1616,5 @@
   loadInputs();
   loadApps();
   resetIdleTimer();
+  startHomeFrame();
 })();

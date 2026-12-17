@@ -88,8 +88,8 @@ An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App)
   * Switch **Appearance**: *Dark Glass*, *Light Glass*, or *Auto (Sunset)*
   * Switch **Top Area**: *Big Clock* vs *App Spotlight*, and toggle **Tile Labels**
   * **Shelf Editor**: Pin/unpin apps to the glass shelf, reorder (`◀` / `▶`), and hide any unwanted/preinstalled apps.
-  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Load your albums, select one or more albums, pick a slideshow interval (`10s`, `15s`, `30s`, `1m`, `5m`), shuffle/fit/clock overlay, and optional idle auto-screensaver (`2m` / `5m`).
-    * Inside the Photo Frame: `◀ / ▶` switches photos, `OK` / `Play-Pause` pauses, `▲ / ▼` toggles clock/info, and `Back` exits.
+  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Displays photos right in the empty space on the **Home Screen** while keeping all apps clickable, and clicking **Photo Frame** opens Fullscreen mode.
+    * Inside Fullscreen Photo Frame: `◀ / ▶` switches photos, `OK` / `Play-Pause` pauses, `▲` selects the top-right **Settings** icon, `▼` toggles clock/info, and `Back` exits.
 
 ---
 
