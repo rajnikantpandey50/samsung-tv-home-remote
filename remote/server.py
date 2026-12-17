@@ -19,10 +19,28 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TOKEN_PATH = os.path.join(BASE_DIR, "token.txt")
-STATE_PATH = os.path.join(BASE_DIR, "tv_state.json")
+
+
+def resolve_state_dir():
+    """Use remote/ when writable; fall back to ~/.config/samsung-tv-remote if repo dir is read-only."""
+    fallback = os.path.join(os.path.expanduser("~"), ".config", "samsung-tv-remote")
+    for fname in ("token.txt", "tv_state.json"):
+        fpath = os.path.join(BASE_DIR, fname)
+        if os.path.exists(fpath) and not os.access(fpath, os.W_OK):
+            os.makedirs(fallback, exist_ok=True)
+            return fallback
+    if os.access(BASE_DIR, os.W_OK):
+        return BASE_DIR
+    os.makedirs(fallback, exist_ok=True)
+    return fallback
+
+
+STATE_DIR = resolve_state_dir()
+TOKEN_PATH = os.path.join(STATE_DIR, "token.txt")
+STATE_PATH = os.path.join(STATE_DIR, "tv_state.json")
 LOCAL_CLI = os.path.join(BASE_DIR, "bin", "apps2samsung-cli")
-APP_NAME = "PrimaryWebRemote"
+HOST_TAG = socket.gethostname().split(".")[0][:18]
+APP_NAME = f"PrimaryWebRemote-{HOST_TAG}" if HOST_TAG else "PrimaryWebRemote"
 
 # Smart Hub numeric IDs verified to launch directly via REST port 8001
 HUB_APP_IDS = {
@@ -129,6 +147,7 @@ class SimpleWSSClient:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
+        ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0)
         self.sock = ctx.wrap_socket(self.raw, server_hostname=host)
         self.sock.settimeout(connect_timeout)
         self.io_timeout = io_timeout
@@ -204,12 +223,13 @@ class SimpleWSSClient:
             payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
         return opcode, payload
 
+    def _has_buffered(self):
+        return bool(self._extra) or (hasattr(self.sock, "pending") and self.sock.pending() > 0)
+
     def drain(self):
         """Drain any pending incoming frames and detect closed/EOF sockets immediately."""
         while True:
-            if self._extra:
-                pass
-            else:
+            if not self._has_buffered():
                 readable, _, _ = select.select([self.sock], [], [], 0)
                 if not readable:
                     return
@@ -226,7 +246,7 @@ class SimpleWSSClient:
         deadline = time.time() + timeout
         while time.time() < deadline:
             remaining = max(0.05, deadline - time.time())
-            if not self._extra:
+            if not self._has_buffered():
                 readable, _, _ = select.select([self.sock], [], [], remaining)
                 if not readable:
                     raise TimeoutError("TV ping timed out")
@@ -269,12 +289,14 @@ class SimpleWSSClient:
 class SamsungTVClient:
     """Thread-safe TV controller with WebSocket watchdog, REST 8001, SDB fallback & WoL."""
 
-    def __init__(self, host, port, rest_port, mac, launcher_id):
+    def __init__(self, host, port, rest_port, mac, launcher_id, app_name=APP_NAME):
         self.host = host
         self.port = port
         self.rest_port = rest_port
         self.mac = mac
         self.launcher_id = launcher_id
+        self.app_name = app_name
+        self.last_error = ""
         self.sdb_cli = find_sdb_cli()
         self.lock = threading.Lock()
         self.ws = None
@@ -308,41 +330,57 @@ class SamsungTVClient:
         return ""
 
     def _save_token(self, token):
-        if token:
+        if not token:
+            return
+        try:
             with open(TOKEN_PATH, "w", encoding="utf-8") as f:
                 f.write(token.strip())
+        except OSError as e:
+            print(f"[TV token] Warning: failed to write {TOKEN_PATH}: {e}", flush=True)
 
     def _connect_locked(self, wait_for_pair=False):
         if self.ws:
             self.ws.close()
             self.ws = None
 
-        name_b64 = base64.b64encode(APP_NAME.encode("utf-8")).decode("ascii")
         token = self._load_token()
+        if not token and not wait_for_pair:
+            self.last_error = "Not paired yet. Tap Pair / Connect and select Allow on the TV."
+            raise PermissionError(self.last_error)
+
+        name_b64 = base64.b64encode(self.app_name.encode("utf-8")).decode("ascii")
         path = f"/api/v2/channels/samsung.remote.control?name={quote(name_b64)}"
         if token:
             path += f"&token={quote(token)}"
 
-        timeout = 30 if (wait_for_pair or not token) else 6
+        timeout = 40 if wait_for_pair else 6
+        print(f"[TV pair] Connecting to {self.host}:{self.port} as {self.app_name} (has_token={bool(token)})", flush=True)
         ws = SimpleWSSClient(self.host, self.port, path, connect_timeout=6, io_timeout=3.0)
         try:
             deadline = time.time() + timeout
             while time.time() < deadline:
                 msg = ws.recv_json(timeout=max(1.0, deadline - time.time()))
                 event = msg.get("event", "")
+                print(f"[TV pair] event={event}", flush=True)
                 if event == "ms.channel.connect":
                     new_token = msg.get("data", {}).get("token")
                     if new_token:
                         self._save_token(new_token)
                     ws.set_runtime_timeout()
                     self.ws = ws
+                    self.last_error = ""
                     return {"paired": True, "has_token": bool(self._load_token())}
                 if event == "ms.channel.unauthorized":
-                    raise PermissionError("Connection denied on TV screen. Tap Pair / Connect and select Allow.")
+                    self.last_error = "Connection denied on TV screen. Tap Pair / Connect and select Allow."
+                    raise PermissionError(self.last_error)
                 if event == "ms.channel.timeOut":
-                    raise TimeoutError("TV pairing popup timed out. Tap Pair / Connect and select Allow on the TV.")
-            raise TimeoutError("Timed out waiting for TV response.")
-        except Exception:
+                    self.last_error = "TV pairing popup timed out. Tap Pair / Connect and select Allow on the TV."
+                    raise TimeoutError(self.last_error)
+            self.last_error = "Timed out waiting for TV response."
+            raise TimeoutError(self.last_error)
+        except Exception as e:
+            self.last_error = str(e)
+            print(f"[TV pair] failed: {e}", flush=True)
             ws.close()
             raise
 
@@ -853,7 +891,7 @@ async function refreshStatus() {{
 
 async function pairTV() {{
   setStatus('Connecting... if asked on TV, select Allow.', '');
-  await api('/api/connect', {{}}, 32000);
+  await api('/api/connect', {{}}, 42000);
   setStatus('Connected & paired with TV!', 'ok');
   refreshStatus();
 }}
@@ -1076,7 +1114,16 @@ def make_handler(tv_client, html_page):
                 self.end_headers()
                 self.wfile.write(body)
             elif self.path == "/api/status":
-                self._send_json(200, {"ok": True, "online": tv_client.is_online(), "tv": tv_client.host, "launcher": tv_client.launcher_id})
+                self._send_json(200, {
+                    "ok": True,
+                    "online": tv_client.is_online(),
+                    "tv": tv_client.host,
+                    "launcher": tv_client.launcher_id,
+                    "has_token": bool(tv_client._load_token()),
+                    "connected": tv_client.ws is not None,
+                    "app_name": tv_client.app_name,
+                    "last_error": tv_client.last_error,
+                })
             else:
                 self.send_error(404)
 
@@ -1148,6 +1195,7 @@ def main():
     parser.add_argument("--mac", default=os.environ.get("SAMSUNG_TV_MAC", ""), help="Samsung TV Wi-Fi/LAN MAC for Wake-on-LAN")
     parser.add_argument("--port", type=int, default=int(os.environ.get("LISTEN_PORT", "8888")), help="Web remote listen port (default: 8888)")
     parser.add_argument("--launcher", default=os.environ.get("LAUNCHER_APP_ID", "mH0m3L4unC.MinimalHome"), help="App ID opened by the Home button")
+    parser.add_argument("--name", default=os.environ.get("REMOTE_APP_NAME", APP_NAME), help="Client name shown in TV pairing popup")
     args = parser.parse_args()
 
     state = load_state()
@@ -1172,7 +1220,7 @@ def main():
     state.update({"tv_ip": tv_ip, "tv_mac": tv_mac})
     save_state(state)
 
-    tv_client = SamsungTVClient(tv_ip, 8002, 8001, tv_mac, args.launcher)
+    tv_client = SamsungTVClient(tv_ip, 8002, 8001, tv_mac, args.launcher, app_name=args.name)
     html_page = build_html(tv_ip, args.launcher)
     local_ip = get_local_ip()
 
@@ -1182,6 +1230,8 @@ def main():
     print(f"  Phone (same Wi-Fi): http://{local_ip}:{args.port}", flush=True)
     print(f"  This computer:      http://localhost:{args.port}", flush=True)
     print(f"  Target TV:          {tv_ip} (Home -> {args.launcher})", flush=True)
+    print(f"  Client name:        {args.name}", flush=True)
+    print(f"  Token/state file:   {TOKEN_PATH}", flush=True)
     httpd.serve_forever()
 
 
