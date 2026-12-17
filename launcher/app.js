@@ -241,7 +241,7 @@
       {
         tip: 'Photo Frame',
         svg: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>',
-        fn: launchOrConfigurePhotoFrame
+        fn: openPhotoSheet
       },
       {
         tip: 'Add Website',
@@ -772,6 +772,8 @@
 
   var pfActive = false;
   var pfPaused = false;
+  var pfLoading = false;
+  var pfGen = 0;
   var pfPhotos = [];
   var pfIndex = 0;
   var pfTimer = 0;
@@ -1041,6 +1043,8 @@
       return;
     }
 
+    if (pfLoading) return;
+    pfLoading = true;
     showToast('Loading photos from Immich...');
     var ids = prefs.immichAlbumIds.slice();
     var collected = [];
@@ -1074,6 +1078,7 @@
     function finishAlbumFetch() {
       doneCount++;
       if (doneCount < ids.length) return;
+      pfLoading = false;
       if (collected.length === 0) {
         showToast(firstErr || 'No photos found in selected albums');
         return;
@@ -1082,6 +1087,9 @@
       else collected.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
 
       if (activeSheet) closeSheet();
+      pfGen++;
+      clearTimeout(pfTimer);
+      clearTimeout(pfIdleTimer);
       pfPhotos = collected;
       pfIndex = 0;
       pfPaused = false;
@@ -1089,7 +1097,7 @@
       updatePhotoFrameClasses();
       document.getElementById('photo-saver').classList.add('open');
       showPhotoHint();
-      showPhotoAt(0);
+      showPhotoAt(0, true);
     }
   }
 
@@ -1125,21 +1133,26 @@
     return parts.join('  ·  ');
   }
 
-  function showPhotoAt(idx) {
+  function showPhotoAt(idx, manual) {
     if (!pfActive || !pfPhotos.length) return;
+    if (!manual && pfPaused) return;
     clearTimeout(pfTimer);
+    var gen = pfGen;
     pfIndex = ((idx % pfPhotos.length) + pfPhotos.length) % pfPhotos.length;
     var item = pfPhotos[pfIndex];
 
     immichBlob('/api/assets/' + encodeURIComponent(item.id) + '/thumbnail?size=preview', prefs.immichKey, function (blob) {
-      if (!pfActive) return;
+      if (!pfActive || gen !== pfGen || (!manual && pfPaused)) return;
       var nextSlot = pfSlot === 'a' ? 'b' : 'a';
       var nextImg = document.getElementById('pf-img-' + nextSlot);
       var prevImg = document.getElementById('pf-img-' + pfSlot);
       var objUrl = URL.createObjectURL(blob);
 
       nextImg.onload = function () {
-        if (!pfActive) { URL.revokeObjectURL(objUrl); return; }
+        if (!pfActive || gen !== pfGen || (!manual && pfPaused)) {
+          URL.revokeObjectURL(objUrl);
+          return;
+        }
         nextImg.classList.add('visible');
         prevImg.classList.remove('visible');
         if (pfUrls[nextSlot]) URL.revokeObjectURL(pfUrls[nextSlot]);
@@ -1150,20 +1163,22 @@
       };
       nextImg.onerror = function () {
         URL.revokeObjectURL(objUrl);
-        scheduleNextPhoto(2000);
+        if (pfActive && gen === pfGen && !pfPaused) scheduleNextPhoto(2000);
       };
       nextImg.src = objUrl;
     }, function () {
-      if (pfActive) scheduleNextPhoto(2500);
+      if (pfActive && gen === pfGen && !pfPaused) scheduleNextPhoto(2500);
     });
   }
 
   function scheduleNextPhoto(overrideMs) {
     clearTimeout(pfTimer);
     if (!pfActive || pfPaused) return;
+    var gen = pfGen;
     var ms = typeof overrideMs === 'number' ? overrideMs : (prefs.immichInterval * 1000);
     pfTimer = setTimeout(function () {
-      showPhotoAt(pfIndex + 1);
+      if (!pfActive || pfPaused || gen !== pfGen) return;
+      showPhotoAt(pfIndex + 1, false);
     }, ms);
   }
 
@@ -1171,6 +1186,7 @@
     if (!pfActive) return;
     pfActive = false;
     pfPaused = false;
+    pfGen++;
     clearTimeout(pfTimer);
     clearTimeout(pfHintTimer);
     if (pfActiveXhr) { try { pfActiveXhr.abort(); } catch (e) {} pfActiveXhr = null; }
@@ -1198,7 +1214,7 @@
     activeSheet = 'sheet-photo';
     document.getElementById('sheet-photo').className = 'layer sheet open';
     sheetItems = collectSheetItems('sheet-photo');
-    sheetIdx = 2;
+    sheetIdx = (prefs.immichUrl && prefs.immichKey && prefs.immichAlbumIds.length > 0) ? 0 : 2;
     applyFocus();
   }
 
@@ -1270,9 +1286,9 @@
 
     if (pfActive) {
       if (k === 10009 || k === 27 || k === 8) { e.preventDefault(); stopPhotoFrame(); return; }
-      if (k === 37) { e.preventDefault(); showPhotoAt(pfIndex - 1); showPhotoHint(); return; }
-      if (k === 39) { e.preventDefault(); showPhotoAt(pfIndex + 1); showPhotoHint(); return; }
-      if (k === 38 || k === 40) {
+      if (k === 37) { e.preventDefault(); pfGen++; showPhotoAt(pfIndex - 1, true); showPhotoHint(); return; }
+      if (k === 39) { e.preventDefault(); pfGen++; showPhotoAt(pfIndex + 1, true); showPhotoHint(); return; }
+      if (k === 38) {
         e.preventDefault();
         prefs.immichOverlay = !prefs.immichOverlay;
         savePrefs();
@@ -1280,12 +1296,23 @@
         showPhotoHint();
         return;
       }
+      if (k === 40 || k === 403) {
+        e.preventDefault();
+        stopPhotoFrame();
+        openPhotoSheet();
+        return;
+      }
       if (k === 13 || k === 10252 || k === 415 || k === 19) {
         e.preventDefault();
         pfPaused = !pfPaused;
         updatePhotoFrameClasses();
-        if (pfPaused) clearTimeout(pfTimer);
-        else scheduleNextPhoto();
+        if (pfPaused) {
+          pfGen++;
+          clearTimeout(pfTimer);
+          if (pfActiveXhr) { try { pfActiveXhr.abort(); } catch (err) {} pfActiveXhr = null; }
+        } else {
+          scheduleNextPhoto();
+        }
         return;
       }
       return;
