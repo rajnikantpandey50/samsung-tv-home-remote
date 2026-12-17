@@ -10,14 +10,23 @@ An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App)
 
 ```text
 .
+├── docs/
+│   └── NEXT_PROJECT_UNIVERSAL_REMOTE.md  # Next project roadmap: Universal TV Remote app
 ├── launcher/               # Minimal Home Tizen TV app (.wgt source)
-│   ├── app.js              # TV UI, D-pad navigation, settings, & app launching
+│   ├── app.js              # TV UI, D-pad navigation, Immich Photo Frame, & app launching
 │   ├── build.sh            # Packages MinimalHome.wgt
 │   ├── config.xml          # Tizen app manifest & privileges
 │   ├── home.css            # 1920x1080 scaled Apple TV-inspired layout
 │   ├── icon.png            # Launcher tile icon
 │   ├── icons/              # Brand icons (inspired by Free My TV)
 │   └── index.html          # Main stage, drawer, and modal sheets
+├── monitor/                # TV Resource Monitor Tizen TV app (.wgt source)
+│   ├── app.js              # Live CPU, RAM, PMS memory, storage, Wi-Fi & active process viewer
+│   ├── build.sh            # Packages TVMonitor.wgt
+│   ├── config.xml          # Tizen system/power/network manifest
+│   ├── icon.png            # App tile icon
+│   ├── index.html          # Telemetry dashboard layout
+│   └── style.css           # Dark Glass telemetry cards & sparklines
 └── remote/                 # Zero-dependency Python Web Remote & Keyboard server
     └── server.py           # HTTP UI + TLS WebSocket (8002) + REST + WoL
 ```
@@ -88,8 +97,9 @@ An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App)
   * Switch **Appearance**: *Dark Glass*, *Light Glass*, or *Auto (Sunset)*
   * Switch **Top Area**: *Big Clock* vs *App Spotlight*, and toggle **Tile Labels**
   * **Shelf Editor**: Pin/unpin apps to the glass shelf, reorder (`◀` / `▶`), and hide any unwanted/preinstalled apps.
-  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Displays photos **full screen** behind the frosted glass apps tray and top-left clock on the **Home Screen** while keeping all apps clickable, and clicking **Photo Frame** opens Fullscreen mode without UI overlays.
+  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Displays photos **full screen** behind the frosted glass apps tray and top-left clock on the **Home Screen** while keeping all apps clickable, supports **Auto-Start When Idle** (`Off`, `15s`–`15m`), and clicking **Photo Frame** opens Fullscreen mode without UI overlays.
     * Inside Fullscreen Photo Frame: `◀ / ▶` switches photos, `OK` / `Play-Pause` pauses, `▲` selects the top-right **Settings** icon, `▼` toggles clock/info, and `Back` exits.
+  * **TV Monitor (`monitor/`):** Companion diagnostic app installable via `./monitor/build.sh` that tracks live CPU load, system RAM & PMS web memory, storage capacity, Wi-Fi signal/bandwidth test, active background TV processes, and display/power state.
 
 ---
 
@@ -139,3 +149,11 @@ The remote server runs on your computer and serves a mobile-friendly web remote 
 * **Phone can't reach `http://<MAC_IP>:8888`:** Ensure your phone and computer are on the same Wi-Fi subnet and allow Python incoming connections if macOS/Windows firewall prompts.
 * **Known Issues / Roadmap:**
   * Regional apps without public Smart Hub numeric IDs (such as JioHotstar/JioCinema/SonyLIV) use `apps2samsung-cli` over Developer Mode when present on the host computer.
+
+---
+
+## Next Step in the Journey: Universal TV Remote (Next Project)
+
+Our next project expands the current Python LAN bridge into a **Universal TV Remote** that anyone can pair directly with their TV on local Wi-Fi—removing the need to run a Python server manually on a computer and supporting multiple TV brands.
+
+See the full design exploration, protocol comparison (Native Mobile App vs. Hybrid Companion Bridge), and milestone plan in **[`docs/NEXT_PROJECT_UNIVERSAL_REMOTE.md`](docs/NEXT_PROJECT_UNIVERSAL_REMOTE.md)**.

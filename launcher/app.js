@@ -15,7 +15,8 @@
     'com.samsung.tv.aria-video': true,
     'rJeHak5zRg.Spotify': true,
     'org.tizen.apple.apple-music': true,
-    'org.tizen.browser': true
+    'org.tizen.browser': true,
+    'tVMon1t0R1.TVMonitor': true
   };
 
   var DEFAULT_SHELF = [
@@ -41,7 +42,8 @@
     'com.samsung.tv.aria-video': { bg: '#1C1C1E', icon: 'icons/appletv.svg', kicker: 'Streaming', sub: 'Apple Originals, films, and TV.' },
     'rJeHak5zRg.Spotify': { bg: '#1DB954', icon: 'icons/spotify.svg', kicker: 'Music', sub: 'Playlists, albums, and podcasts.' },
     'org.tizen.apple.apple-music': { bg: '#FA243C', svg: '<svg class="brand-svg" viewBox="0 0 140 80"><path d="M62 56V25l24-5v30" fill="none" stroke="#FFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="57" cy="56" r="6" fill="#FFF"/><circle cx="81" cy="51" r="6" fill="#FFF"/></svg>', kicker: 'Music', sub: 'Lossless audio, playlists, and radio.' },
-    'org.tizen.browser': { bg: '#1D4ED8', svg: '<svg class="brand-svg" viewBox="0 0 140 80"><circle cx="70" cy="40" r="22" fill="none" stroke="#FFF" stroke-width="3"/><ellipse cx="70" cy="40" rx="10" ry="22" fill="none" stroke="#FFF" stroke-width="2.5"/><line x1="48" y1="40" x2="92" y2="40" stroke="#FFF" stroke-width="2.5"/></svg>', kicker: 'Web Browser', sub: 'Browse the web and saved shortcuts.' }
+    'org.tizen.browser': { bg: '#1D4ED8', svg: '<svg class="brand-svg" viewBox="0 0 140 80"><circle cx="70" cy="40" r="22" fill="none" stroke="#FFF" stroke-width="3"/><ellipse cx="70" cy="40" rx="10" ry="22" fill="none" stroke="#FFF" stroke-width="2.5"/><line x1="48" y1="40" x2="92" y2="40" stroke="#FFF" stroke-width="2.5"/></svg>', kicker: 'Web Browser', sub: 'Browse the web and saved shortcuts.' },
+    'tVMon1t0R1.TVMonitor': { bg: '#0F293A', svg: '<svg class="brand-svg" viewBox="0 0 140 80"><rect x="34" y="14" width="72" height="44" rx="8" fill="none" stroke="#38BDF8" stroke-width="3"/><polyline points="42,44 56,36 66,42 78,24 90,34 98,28" fill="none" stroke="#34D399" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="70" y="72" text-anchor="middle" fill="#E2E8F0" font-size="14" font-weight="700" font-family="sans-serif">TV Monitor</text></svg>', kicker: 'Diagnostics', sub: 'Live CPU, RAM, storage, network, and power status.' }
   };
 
   var DEFAULT_PREFS = {
@@ -382,6 +384,7 @@
     var toolSpecs = [
       { icon: '🖼️', lbl: 'Photo Frame', fn: launchOrConfigurePhotoFrame },
       { icon: '🎨', lbl: 'Photo Settings', fn: openPhotoSheet },
+      { icon: '📊', lbl: 'TV Monitor', fn: function () { launchApp('tVMon1t0R1.TVMonitor', 'TV Monitor'); } },
       { icon: '▦', lbl: 'All Apps', fn: openAppsSheet },
       { icon: '⚙️', lbl: 'Home Settings', fn: openSettingsSheet }
     ];
@@ -905,6 +908,37 @@
       ip.appendChild(b);
     });
 
+    var idleRow = document.getElementById('immich-idle-pills');
+    if (idleRow) {
+      idleRow.innerHTML = '';
+      [
+        { s: 0, lbl: 'Off' },
+        { s: 15, lbl: '15s' },
+        { s: 30, lbl: '30s' },
+        { s: 60, lbl: '1m' },
+        { s: 120, lbl: '2m' },
+        { s: 300, lbl: '5m' },
+        { s: 600, lbl: '10m' },
+        { s: 900, lbl: '15m' }
+      ].forEach(function (opt, idx) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 's-pill s-nav' + (prefs.immichIdle === opt.s ? ' active' : '');
+        b.textContent = opt.lbl;
+        b.addEventListener('click', function () {
+          prefs.immichIdle = opt.s;
+          savePrefs();
+          resetIdleTimer();
+          renderPhotoSheetControls();
+          sheetItems = collectSheetItems('sheet-photo');
+          sheetIdx = Math.max(0, sheetItems.indexOf(idleRow.children[idx]));
+          applyFocus();
+          showToast(opt.s ? ('Auto-start after ' + opt.lbl + ' idle') : 'Idle auto-start turned off');
+        });
+        idleRow.appendChild(b);
+      });
+    }
+
     var op = document.getElementById('immich-options-pills');
     op.innerHTML = '';
     var opts = [
@@ -915,10 +949,7 @@
       { lbl: 'Fit: Full Photo', active: prefs.immichFit === 'contain', fn: function () { prefs.immichFit = 'contain'; } },
       { lbl: 'Fit: Fill Screen', active: prefs.immichFit === 'cover', fn: function () { prefs.immichFit = 'cover'; } },
       { lbl: 'Clock/Info: On', active: prefs.immichOverlay, fn: function () { prefs.immichOverlay = true; } },
-      { lbl: 'Clock/Info: Off', active: !prefs.immichOverlay, fn: function () { prefs.immichOverlay = false; } },
-      { lbl: 'Idle: Off', active: prefs.immichIdle === 0, fn: function () { prefs.immichIdle = 0; } },
-      { lbl: 'Idle: 2m', active: prefs.immichIdle === 120, fn: function () { prefs.immichIdle = 120; } },
-      { lbl: 'Idle: 5m', active: prefs.immichIdle === 300, fn: function () { prefs.immichIdle = 300; } }
+      { lbl: 'Clock/Info: Off', active: !prefs.immichOverlay, fn: function () { prefs.immichOverlay = false; } }
     ];
     opts.forEach(function (opt, idx) {
       var b = document.createElement('button');
@@ -1195,7 +1226,9 @@
 
     fetchImmichAssets(function (collected) {
       pfLoading = false;
+      pfActive = true;
       if (activeSheet) closeSheet();
+      if (zone === 'drawer') closeDrawer();
       stopHomeFrame();
       pfGen++;
       clearTimeout(pfTimer);
@@ -1204,7 +1237,6 @@
       pfIndex = 0;
       pfPaused = false;
       pfFocusSettings = false;
-      pfActive = true;
       updatePhotoFrameClasses();
       document.getElementById('photo-saver').classList.add('open');
       showPhotoHint();
@@ -1320,11 +1352,23 @@
 
   function resetIdleTimer() {
     clearTimeout(pfIdleTimer);
-    if (pfActive || activeSheet || !prefs.immichIdle || !prefs.immichUrl || !prefs.immichKey || !prefs.immichAlbumIds.length) return;
+    if (pfActive || activeSheet || document.hidden || !prefs.immichIdle || !prefs.immichUrl || !prefs.immichKey || !prefs.immichAlbumIds.length) return;
     pfIdleTimer = setTimeout(function () {
-      if (!pfActive && !activeSheet) startPhotoFrame();
+      if (!pfActive && !activeSheet && !document.hidden) startPhotoFrame();
     }, prefs.immichIdle * 1000);
   }
+
+  var lastMouseReset = 0;
+  ['mousedown', 'click', 'wheel', 'touchstart'].forEach(function (evt) {
+    document.addEventListener(evt, resetIdleTimer, true);
+  });
+  document.addEventListener('mousemove', function () {
+    var now = Date.now();
+    if (now - lastMouseReset > 600) {
+      lastMouseReset = now;
+      resetIdleTimer();
+    }
+  }, true);
 
   function openPhotoSheet() {
     renderPhotoSheetControls();
@@ -1612,9 +1656,11 @@
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
+      clearTimeout(pfIdleTimer);
       stopHomeFrame();
     } else if (!pfActive) {
       startHomeFrame();
+      resetIdleTimer();
     }
   });
 

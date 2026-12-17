@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>TV Monitor</title>
+<link rel="stylesheet" href="style.css">
+<script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+<div id="stage">
+  <div id="bg"></div>
+  <div id="wrap">
+    <header id="hdr">
+      <div class="hdr-left">
+        <div class="title-row">
+          <span class="live-dot" id="live-dot"></span>
+          <h1>TV Resource Monitor</h1>
+          <span class="badge" id="model-badge">Samsung Tizen TV</span>
+        </div>
+        <div class="sub-line" id="hdr-sub">Collecting live hardware &amp; runtime telemetry...</div>
+      </div>
+      <div class="hdr-actions" id="actions">
+        <button id="btn-speed" class="act-btn focus" type="button">Bandwidth Test</button>
+        <button id="btn-pause" class="act-btn" type="button">Pause</button>
+        <button id="btn-refresh" class="act-btn" type="button">Refresh Now</button>
+        <button id="btn-exit" class="act-btn" type="button">Exit</button>
+      </div>
+    </header>
+
+    <section class="cards-4">
+      <article class="card">
+        <div class="card-head">
+          <span class="card-kicker cyan">CPU</span>
+          <span class="card-sub" id="cpu-arch">--</span>
+        </div>
+        <div class="big-val" id="cpu-val">--%</div>
+        <div class="bar-track"><div class="bar-fill cyan" id="cpu-bar"></div></div>
+        <svg class="spark" id="cpu-spark" viewBox="0 0 360 72" preserveAspectRatio="none"></svg>
+        <div class="kv-list" id="cpu-kv"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <span class="card-kicker emerald">RAM &amp; Memory</span>
+          <span class="card-sub" id="ram-total">--</span>
+        </div>
+        <div class="big-val" id="ram-val">--%</div>
+        <div class="bar-track"><div class="bar-fill emerald" id="ram-bar"></div></div>
+        <svg class="spark" id="ram-spark" viewBox="0 0 360 72" preserveAspectRatio="none"></svg>
+        <div class="kv-list" id="ram-kv"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <span class="card-kicker sky">Network &amp; Bandwidth</span>
+          <span class="card-sub" id="net-type">--</span>
+        </div>
+        <div class="big-val" id="net-val">--</div>
+        <div class="bar-track"><div class="bar-fill sky" id="net-bar"></div></div>
+        <svg class="spark" id="net-spark" viewBox="0 0 360 72" preserveAspectRatio="none"></svg>
+        <div class="kv-list" id="net-kv"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <span class="card-kicker amber">Power &amp; Display</span>
+          <span class="card-sub" id="pwr-state">--</span>
+        </div>
+        <div class="big-val sm" id="pwr-val">AC Mains</div>
+        <div class="bar-track"><div class="bar-fill amber" id="pwr-bar" style="width:100%;"></div></div>
+        <div class="kv-list tall" id="pwr-kv"></div>
+      </article>
+    </section>
+
+    <section class="cards-2">
+      <article class="card wide">
+        <div class="card-head">
+          <span class="card-kicker violet">Storage &amp; Hardware</span>
+          <span class="card-sub" id="stor-summary">--</span>
+        </div>
+        <div id="stor-list" class="stor-list"></div>
+        <div class="kv-list two-col" id="hw-kv"></div>
+      </article>
+
+      <article class="card wide">
+        <div class="card-head">
+          <span class="card-kicker rose">Active TV Apps &amp; Runtime</span>
+          <span class="card-sub" id="apps-summary">--</span>
+        </div>
+        <div id="apps-list" class="apps-list"></div>
+      </article>
+    </section>
+
+    <footer id="ftr">
+      <span>◀ ▶ Select Action &nbsp;·&nbsp; OK Run / Toggle &nbsp;·&nbsp; Back Exit to Minimal Home</span>
+      <span id="clock">--</span>
+    </footer>
+  </div>
+  <div id="toast"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
