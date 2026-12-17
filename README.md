@@ -78,7 +78,7 @@ An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App)
 ## Part 3: Using & Customizing Minimal Home
 
 * **Main Screen:**
-  * Shows your **Clock & Date** (or **Focused App Spotlight**), top-right quick icons, and a centered **Frosted Glass Shelf** of your favorite apps.
+  * Shows your **Clock & Date** in the top-left corner (or **Focused App Spotlight**), top-right quick icons, and a centered **Frosted Glass Shelf** of your favorite apps.
   * **Left / Right** moves across the shelf; **Up** reaches top actions; **OK** launches the highlighted app.
 * **Bottom Drawer (`Down ▼` from the Shelf):**
   * Displays **TV Inputs** (`Live TV`, `HDMI 1–3`), **Web Shortcuts**, and quick tools (**Photo Frame**, **All Apps**, **Home Settings**).
@@ -88,7 +88,7 @@ An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App)
   * Switch **Appearance**: *Dark Glass*, *Light Glass*, or *Auto (Sunset)*
   * Switch **Top Area**: *Big Clock* vs *App Spotlight*, and toggle **Tile Labels**
   * **Shelf Editor**: Pin/unpin apps to the glass shelf, reorder (`◀` / `▶`), and hide any unwanted/preinstalled apps.
-  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Displays photos right in the empty space on the **Home Screen** while keeping all apps clickable, and clicking **Photo Frame** opens Fullscreen mode.
+  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Displays photos **full screen** behind the frosted glass apps tray and top-left clock on the **Home Screen** while keeping all apps clickable, and clicking **Photo Frame** opens Fullscreen mode without UI overlays.
     * Inside Fullscreen Photo Frame: `◀ / ▶` switches photos, `OK` / `Play-Pause` pauses, `▲` selects the top-right **Settings** icon, `▼` toggles clock/info, and `Back` exits.
 
 ---
@@ -103,7 +103,7 @@ The remote server runs on your computer and serves a mobile-friendly web remote 
    ```
    Optional flags:
    ```bash
-   python3 remote/server.py --tv 192.168.0.101 --port 8888
+   python3 remote/server.py --tv <TV_IP> --port 8888
    ```
    The terminal prints the URL to open:
    * **On your phone (same Wi-Fi):** `http://<YOUR_MAC_IP>:8888`

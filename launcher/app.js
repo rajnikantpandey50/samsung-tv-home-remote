@@ -170,9 +170,11 @@
     if (prefs.topMode === 'spotlight') cls += ' mode-spotlight';
     if (prefs.showCaps) cls += ' show-caps';
     if (zone === 'drawer') cls += ' drawer-open';
+    if (hfActive) cls += ' has-photo-bg';
     document.body.className = cls.trim();
     document.documentElement.style.background = night ? '#0B0B0D' : '#EBEBEF';
-    document.getElementById('title').textContent = prefs.title || 'Home';
+    var titleEl = document.getElementById('title');
+    if (titleEl) titleEl.textContent = prefs.title || 'Home';
     updateClock();
   }
 
@@ -788,6 +790,7 @@
   var pfActiveXhr = null;
 
   /* Embedded Home Screen Photo Frame state */
+  var hfActive = false;
   var hfGen = 0;
   var hfPhotos = [];
   var hfIndex = 0;
@@ -1103,17 +1106,21 @@
   }
 
   function stopHomeFrame() {
+    hfActive = false;
     hfGen++;
     clearTimeout(hfTimer);
     if (hfXhr) { try { hfXhr.abort(); } catch (e) {} hfXhr = null; }
     var el = document.getElementById('home-frame');
-    if (el) el.className = '';
+    if (el) el.className = 'layer';
+    var meta = document.getElementById('hf-meta');
+    if (meta) meta.textContent = '';
     var a = document.getElementById('hf-img-a');
     var b = document.getElementById('hf-img-b');
     if (a) { a.classList.remove('visible'); a.removeAttribute('src'); }
     if (b) { b.classList.remove('visible'); b.removeAttribute('src'); }
     if (hfUrls.a) { URL.revokeObjectURL(hfUrls.a); hfUrls.a = ''; }
     if (hfUrls.b) { URL.revokeObjectURL(hfUrls.b); hfUrls.b = ''; }
+    applyLook();
   }
 
   function startHomeFrame() {
@@ -1123,8 +1130,10 @@
     }
     if (pfActive || document.hidden) return;
     var gen = hfGen;
+    hfActive = true;
     var el = document.getElementById('home-frame');
-    el.className = 'active' + (prefs.immichFit === 'contain' ? ' fit-contain' : '');
+    el.className = 'layer active' + (prefs.immichFit === 'contain' ? ' fit-contain' : '');
+    applyLook();
 
     fetchImmichAssets(function (collected) {
       if (gen !== hfGen || pfActive || document.hidden || !prefs.immichHomeFrame) return;

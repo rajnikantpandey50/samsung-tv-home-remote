@@ -84,19 +84,47 @@ button {
   pointer-events: auto;
 }
 
-/* Top Title & Round Icon Buttons */
-#title {
+/* Top-Left Clock & Round Icon Buttons */
+#top-clock {
   position: absolute;
   left: 84px;
-  top: 56px;
-  margin: 0;
-  font-size: 68px;
-  font-weight: 600;
+  top: 46px;
+}
+#top-clock .time {
+  font-size: 66px;
+  font-weight: 300;
   letter-spacing: -0.02em;
   line-height: 1;
   color: #1D1D1F;
 }
-.night #title { color: #F5F5F7; }
+#top-clock .date {
+  margin-top: 8px;
+  font-size: 24px;
+  font-weight: 500;
+  color: #6E6E73;
+}
+.night #top-clock .time,
+.has-photo-bg #top-clock .time {
+  color: #F5F5F7;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+.night #top-clock .date,
+.has-photo-bg #top-clock .date {
+  color: rgba(245, 245, 247, 0.80);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+#hf-meta {
+  margin-top: 6px;
+  font-size: 20px;
+  font-weight: 500;
+  color: rgba(245, 245, 247, 0.68);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+  max-width: 720px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mode-spotlight #top-clock { display: none; }
 
 #smallclock {
   position: absolute;
@@ -107,7 +135,8 @@ button {
   color: rgba(29, 29, 31, 0.72);
   display: none;
 }
-.night #smallclock { color: rgba(245, 245, 247, 0.78); }
+.night #smallclock,
+.has-photo-bg #smallclock { color: rgba(245, 245, 247, 0.85); }
 .mode-spotlight #smallclock { display: block; }
 
 #top-buttons {
@@ -134,9 +163,10 @@ button {
   -webkit-transition: -webkit-transform 0.14s ease-out, background-color 0.14s;
   transition: transform 0.14s ease-out, background-color 0.14s;
 }
-.night .round-btn {
-  background: rgba(255, 255, 255, 0.10);
-  border-color: rgba(255, 255, 255, 0.14);
+.night .round-btn,
+.has-photo-bg .round-btn {
+  background: rgba(20, 22, 28, 0.56);
+  border-color: rgba(255, 255, 255, 0.24);
   color: #F5F5F7;
 }
 .round-btn svg {
@@ -167,116 +197,95 @@ button {
   color: #1D1D1F;
   opacity: 0;
 }
-.night .round-btn .tip { color: #F5F5F7; }
+.night .round-btn .tip,
+.has-photo-bg .round-btn .tip {
+  color: #F5F5F7;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+}
 .round-btn.focus .tip { opacity: 1; }
-
-/* Big Apple TV Serene Clock / Spotlight */
-#hero-clock {
-  position: absolute;
-  left: 84px;
-  top: 280px;
-}
-#hero-clock .time {
-  font-size: 184px;
-  font-weight: 200;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  color: #1D1D1F;
-}
-#hero-clock .date {
-  margin-top: 20px;
-  font-size: 42px;
-  font-weight: 500;
-  color: #6E6E73;
-}
-.night #hero-clock .time { color: #F5F5F7; }
-.night #hero-clock .date { color: rgba(245, 245, 247, 0.62); }
-.mode-spotlight #hero-clock { display: none; }
 
 #hero-spotlight {
   position: absolute;
   left: 84px;
-  top: 290px;
-  max-width: 710px;
+  top: 64px;
+  max-width: 1100px;
   display: none;
 }
 .mode-spotlight #hero-spotlight { display: block; }
 .spot-kicker {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  color: #3B82F6;
-  margin-bottom: 14px;
+  color: #60A5FA;
+  margin-bottom: 8px;
 }
 .spot-title {
-  font-size: 76px;
+  font-size: 64px;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.05;
   color: #1D1D1F;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
 }
 .spot-sub {
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 400;
   color: #6E6E73;
 }
+.night .spot-title,
+.has-photo-bg .spot-title {
+  color: #F5F5F7;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65);
+}
+.night .spot-sub,
+.has-photo-bg .spot-sub {
+  color: rgba(245, 245, 247, 0.80);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.65);
+}
 
-/* Embedded Home Screen Photo Frame in Right Empty Space */
+/* Full-Screen Home Screen Photo Frame (Behind App Tray) */
 #home-frame {
-  position: absolute;
-  left: 840px;
-  top: 162px;
-  width: 996px;
-  height: 590px;
-  border-radius: 32px;
-  overflow: hidden;
-  background: rgba(16, 18, 26, 0.72);
-  border: 3px solid rgba(255, 255, 255, 0.16);
+  z-index: 0;
+  background: #000000;
   display: none;
 }
 #home-frame.active { display: block; }
+.drawer-open #home-frame.active { opacity: 0.25; }
 .hf-img {
   position: absolute;
   left: 0;
   top: 0;
-  width: 100%;
-  height: 100%;
+  width: 1920px;
+  height: 1080px;
   object-fit: cover;
   opacity: 0;
-  -webkit-transition: opacity 0.8s ease;
-  transition: opacity 0.8s ease;
+  -webkit-transition: opacity 0.85s ease;
+  transition: opacity 0.85s ease;
 }
 #home-frame.fit-contain .hf-img {
   object-fit: contain;
-  background: #0B0C10;
+  background: #000000;
 }
 .hf-img.visible { opacity: 1; }
-#hf-scrim {
+#hf-scrim-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 230px;
+  background: linear-gradient(180deg, rgba(0,0,0,0.56) 0%, rgba(0,0,0,0) 100%);
+  pointer-events: none;
+}
+#hf-scrim-bottom {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 130px;
-  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 100%);
+  height: 360px;
+  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.64) 100%);
   pointer-events: none;
 }
-#hf-meta {
-  position: absolute;
-  left: 28px;
-  right: 28px;
-  bottom: 22px;
-  font-size: 22px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.88);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-.night .spot-title { color: #F5F5F7; }
-.night .spot-sub { color: rgba(245, 245, 247, 0.66); }
 
 /* Bottom Glass Platter & Single-Row App Shelf (Free My TV geometry) */
 #platter {
