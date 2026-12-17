@@ -121,22 +121,55 @@
   </div>
 
   <div id="sheet-photo" class="layer sheet">
-    <div class="sheet-box" style="width:940px; height:auto;">
+    <div class="sheet-box">
       <div class="sheet-head">
         <h2>Immich Photo Frame</h2>
-        <button id="close-photo" class="sheet-btn" type="button">Close</button>
+        <div>
+          <button id="start-immich" class="sheet-btn primary s-nav" type="button" style="margin-right:10px;">Start Photo Frame</button>
+          <button id="close-photo" class="sheet-btn s-nav" type="button">Close</button>
+        </div>
       </div>
-      <p class="s-desc">
-        Photo Frame is ready on the home screen. Share your Immich server URL and API key (or shared album link) next and we'll wire up the live fullscreen photo slideshow.
-      </p>
-      <div class="s-group">
-        <div class="s-label">Immich Server URL</div>
-        <input id="immich-url" class="s-input s-nav" type="url" placeholder="http://192.168.0.x:2283">
-      </div>
-      <div style="text-align:right; margin-top:20px;">
-        <button id="save-immich" class="sheet-btn primary s-nav" type="button">Save URL</button>
+      <div class="sheet-body">
+        <div class="s-group">
+          <div class="s-label">Immich Server URL</div>
+          <input id="immich-url" class="s-input s-nav" type="url" placeholder="http://192.168.0.x:2283">
+        </div>
+        <div class="s-group">
+          <div class="s-label">Immich API Key</div>
+          <input id="immich-key" class="s-input s-nav" type="text" placeholder="Paste API key (use Web Remote Keyboard)">
+        </div>
+        <div class="s-group" style="display:flex; align-items:center; justify-content:space-between;">
+          <button id="load-immich-albums" class="s-pill active s-nav" type="button" style="margin:0;">Connect &amp; Load Albums</button>
+          <span id="immich-status" class="ed-sub">Enter URL and API key, then load albums.</span>
+        </div>
+        <div class="s-group">
+          <div class="s-label">Slideshow Interval</div>
+          <div id="immich-interval-pills" class="s-pills"></div>
+        </div>
+        <div class="s-group">
+          <div class="s-label">Display &amp; Auto-Screensaver</div>
+          <div id="immich-options-pills" class="s-pills"></div>
+        </div>
+        <div class="s-group">
+          <div class="s-label">Select Albums for Photo Frame</div>
+          <div id="immich-albums-list"></div>
+        </div>
       </div>
     </div>
+  </div>
+
+  <!-- Fullscreen Immich Photo Frame / Screensaver -->
+  <div id="photo-saver" class="layer">
+    <img id="pf-img-a" class="pf-img" alt="">
+    <img id="pf-img-b" class="pf-img" alt="">
+    <div id="pf-scrim"></div>
+    <div id="pf-overlay">
+      <div id="pf-clock">12:00</div>
+      <div id="pf-date">Thursday, 17 December</div>
+      <div id="pf-meta"></div>
+    </div>
+    <div id="pf-paused">Paused</div>
+    <div id="pf-hint">◀ ▶ Next / Prev &nbsp;·&nbsp; OK Pause &nbsp;·&nbsp; ▲ Info &nbsp;·&nbsp; Back Exit</div>
   </div>
 
   <div id="toast"></div>

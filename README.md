@@ -88,7 +88,8 @@ An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App)
   * Switch **Appearance**: *Dark Glass*, *Light Glass*, or *Auto (Sunset)*
   * Switch **Top Area**: *Big Clock* vs *App Spotlight*, and toggle **Tile Labels**
   * **Shelf Editor**: Pin/unpin apps to the glass shelf, reorder (`◀` / `▶`), and hide any unwanted/preinstalled apps.
-  * **Photo Frame (Immich):** Placeholder modal to save your Immich server URL (live slideshow support coming next).
+  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Load your albums, select one or more albums, pick a slideshow interval (`10s`, `15s`, `30s`, `1m`, `5m`), shuffle/fit/clock overlay, and optional idle auto-screensaver (`2m` / `5m`).
+    * Inside the Photo Frame: `◀ / ▶` switches photos, `OK` / `Play-Pause` pauses, `▲ / ▼` toggles clock/info, and `Back` exits.
 
 ---
 
@@ -138,4 +139,3 @@ The remote server runs on your computer and serves a mobile-friendly web remote 
 * **Phone can't reach `http://<MAC_IP>:8888`:** Ensure your phone and computer are on the same Wi-Fi subnet and allow Python incoming connections if macOS/Windows firewall prompts.
 * **Known Issues / Roadmap:**
   * Regional apps without public Smart Hub numeric IDs (such as JioHotstar/JioCinema/SonyLIV) use `apps2samsung-cli` over Developer Mode when present on the host computer.
-  * Live **Immich Photo Frame** slideshow integration is planned next.
