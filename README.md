@@ -137,5 +137,5 @@ The remote server runs on your computer and serves a mobile-friendly web remote 
 * **Physical Home Button Limitation:** Samsung hardcodes the physical remote's **Home** button to Samsung Smart Hub on non-rooted Tizen TVs. Using the Web Remote's **🏠 Home** button bypasses that and opens **Minimal Home** directly.
 * **Phone can't reach `http://<MAC_IP>:8888`:** Ensure your phone and computer are on the same Wi-Fi subnet and allow Python incoming connections if macOS/Windows firewall prompts.
 * **Known Issues / Roadmap:**
-  * Store app launching (`Netflix`, `YouTube`, etc.) from the Web Remote may exhibit latency on some Tizen models and is being investigated.
+  * Regional apps without public Smart Hub numeric IDs (such as JioHotstar/JioCinema/SonyLIV) use `apps2samsung-cli` over Developer Mode when present on the host computer.
   * Live **Immich Photo Frame** slideshow integration is planned next.

@@ -6,9 +6,12 @@ import base64
 import concurrent.futures
 import json
 import os
+import select
+import shutil
 import socket
 import ssl
 import struct
+import subprocess
 import threading
 import time
 import urllib.request
@@ -18,11 +21,39 @@ from urllib.parse import quote
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TOKEN_PATH = os.path.join(BASE_DIR, "token.txt")
 STATE_PATH = os.path.join(BASE_DIR, "tv_state.json")
+LOCAL_CLI = os.path.join(BASE_DIR, "bin", "apps2samsung-cli")
 APP_NAME = "PrimaryWebRemote"
+
+# Smart Hub numeric IDs verified to launch directly via REST port 8001
+HUB_APP_IDS = {
+    "netflix": "3201907018807",
+    "org.tizen.netflix-app": "3201907018807",
+    "3201907018807": "3201907018807",
+    "prime": "3201910019365",
+    "org.tizen.primevideo": "3201910019365",
+    "3201910019365": "3201910019365",
+    "youtube": "111299001912",
+    "9Ur5IzDKqV.TizenYouTube": "111299001912",
+    "111299001912": "111299001912",
+    "spotify": "3201606009684",
+    "rJeHak5zRg.Spotify": "3201606009684",
+    "3201606009684": "3201606009684",
+    "appletv": "3201807016597",
+    "com.samsung.tv.aria-video": "3201807016597",
+    "3201807016597": "3201807016597",
+    "zee5": "3201810017104",
+    "wKDM33Rods.ZEE5": "3201810017104",
+    "3201810017104": "3201810017104",
+}
+
+
+def find_sdb_cli():
+    if os.path.isfile(LOCAL_CLI) and os.access(LOCAL_CLI, os.X_OK):
+        return LOCAL_CLI
+    return shutil.which("apps2samsung-cli")
 
 
 def get_local_ip():
-    """Return this machine's outbound LAN IPv4 address."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
@@ -33,8 +64,7 @@ def get_local_ip():
         s.close()
 
 
-def fetch_tv_info(ip, rest_port=8001, timeout=0.6):
-    """Fetch Samsung TV REST device info from port 8001."""
+def fetch_tv_info(ip, rest_port=8001, timeout=1.0):
     try:
         with urllib.request.urlopen(f"http://{ip}:{rest_port}/api/v2/", timeout=timeout) as resp:
             if resp.status == 200:
@@ -45,7 +75,6 @@ def fetch_tv_info(ip, rest_port=8001, timeout=0.6):
 
 
 def discover_samsung_tv(rest_port=8001):
-    """Scan local /24 subnet for a Samsung Smart TV on port 8001."""
     local_ip = get_local_ip()
     parts = local_ip.split(".")
     if len(parts) != 4 or local_ip.startswith("127."):
@@ -92,16 +121,18 @@ def save_state(state):
 
 
 class SimpleWSSClient:
-    """Minimal RFC 6455 TLS WebSocket client using Python stdlib only."""
+    """Minimal RFC 6455 TLS WebSocket client with non-blocking drain and ping/pong checks."""
 
-    def __init__(self, host, port, path, timeout=35):
-        raw = socket.create_connection((host, port), timeout=timeout)
-        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    def __init__(self, host, port, path, connect_timeout=6, io_timeout=3.0):
+        self.raw = socket.create_connection((host, port), timeout=connect_timeout)
+        self.raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        self.sock = ctx.wrap_socket(raw, server_hostname=host)
-        self.sock.settimeout(timeout)
+        self.sock = ctx.wrap_socket(self.raw, server_hostname=host)
+        self.sock.settimeout(connect_timeout)
+        self.io_timeout = io_timeout
+        self._extra = b""
 
         key = base64.b64encode(os.urandom(16)).decode("ascii")
         req = (
@@ -124,6 +155,9 @@ class SimpleWSSClient:
         if " 101 " not in header.splitlines()[0]:
             raise ConnectionError(f"WebSocket upgrade rejected: {header.splitlines()[0]}")
         self._extra = buf.split(b"\r\n\r\n", 1)[1]
+
+    def set_runtime_timeout(self):
+        self.sock.settimeout(self.io_timeout)
 
     def _read_exact(self, n):
         out = bytearray()
@@ -154,29 +188,64 @@ class SimpleWSSClient:
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
         self.sock.sendall(bytes(header) + masked)
 
+    def _read_frame(self, timeout):
+        self.sock.settimeout(timeout)
+        b1, b2 = self._read_exact(2)
+        opcode = b1 & 0x0F
+        masked = bool(b2 & 0x80)
+        length = b2 & 0x7F
+        if length == 126:
+            (length,) = struct.unpack("!H", self._read_exact(2))
+        elif length == 127:
+            (length,) = struct.unpack("!Q", self._read_exact(8))
+        mask = self._read_exact(4) if masked else None
+        payload = self._read_exact(length)
+        if masked:
+            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        return opcode, payload
+
+    def drain(self):
+        """Drain any pending incoming frames and detect closed/EOF sockets immediately."""
+        while True:
+            if self._extra:
+                pass
+            else:
+                readable, _, _ = select.select([self.sock], [], [], 0)
+                if not readable:
+                    return
+            opcode, payload = self._read_frame(self.io_timeout)
+            if opcode == 0x9:
+                self._send_frame(0xA, payload)
+            elif opcode == 0x8:
+                raise ConnectionError("TV closed WebSocket session")
+
+    def ping_check(self, timeout=1.5):
+        """Send WebSocket ping and wait briefly for pong to verify live connection."""
+        self.drain()
+        self._send_frame(0x9, b"hb")
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            remaining = max(0.05, deadline - time.time())
+            if not self._extra:
+                readable, _, _ = select.select([self.sock], [], [], remaining)
+                if not readable:
+                    raise TimeoutError("TV ping timed out")
+            opcode, payload = self._read_frame(remaining)
+            if opcode == 0xA:
+                return
+            if opcode == 0x9:
+                self._send_frame(0xA, payload)
+            elif opcode == 0x8:
+                raise ConnectionError("TV closed WebSocket session")
+        raise TimeoutError("TV ping timed out")
+
     def send_json(self, obj):
         self._send_frame(0x1, json.dumps(obj).encode("utf-8"))
 
-    def ping(self):
-        self._send_frame(0x9, b"ping")
-
     def recv_json(self, timeout=None):
-        if timeout is not None:
-            self.sock.settimeout(timeout)
+        t = self.io_timeout if timeout is None else timeout
         while True:
-            b1, b2 = self._read_exact(2)
-            opcode = b1 & 0x0F
-            masked = bool(b2 & 0x80)
-            length = b2 & 0x7F
-            if length == 126:
-                (length,) = struct.unpack("!H", self._read_exact(2))
-            elif length == 127:
-                (length,) = struct.unpack("!Q", self._read_exact(8))
-            mask = self._read_exact(4) if masked else None
-            payload = self._read_exact(length)
-            if masked:
-                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-
+            opcode, payload = self._read_frame(t)
             if opcode == 0x9:
                 self._send_frame(0xA, payload)
                 continue
@@ -187,6 +256,7 @@ class SimpleWSSClient:
 
     def close(self):
         try:
+            self.sock.settimeout(0.3)
             self._send_frame(0x8, b"")
         except Exception:
             pass
@@ -197,7 +267,7 @@ class SimpleWSSClient:
 
 
 class SamsungTVClient:
-    """Thread-safe controller supporting REST app launches, WoL, and WebSocket remote."""
+    """Thread-safe TV controller with WebSocket watchdog, REST 8001, SDB fallback & WoL."""
 
     def __init__(self, host, port, rest_port, mac, launcher_id):
         self.host = host
@@ -205,31 +275,31 @@ class SamsungTVClient:
         self.rest_port = rest_port
         self.mac = mac
         self.launcher_id = launcher_id
+        self.sdb_cli = find_sdb_cli()
         self.lock = threading.Lock()
         self.ws = None
+        threading.Thread(target=self._watchdog_loop, daemon=True).start()
+
+    def _watchdog_loop(self):
         if os.path.exists(TOKEN_PATH):
-            threading.Thread(target=self._warmup_and_keepalive, daemon=True).start()
-        else:
-            threading.Thread(target=self._keepalive_loop, daemon=True).start()
-
-    def _warmup_and_keepalive(self):
-        try:
-            if self.is_online():
-                self.ensure_connected()
-        except Exception:
-            pass
-        self._keepalive_loop()
-
-    def _keepalive_loop(self):
+            try:
+                if self.is_online():
+                    self.ensure_connected()
+            except Exception:
+                pass
         while True:
-            time.sleep(25)
-            with self.lock:
+            time.sleep(12)
+            if not self.lock.acquire(timeout=1.0):
+                continue
+            try:
                 if self.ws is not None:
                     try:
-                        self.ws.ping()
+                        self.ws.ping_check(timeout=1.5)
                     except Exception:
                         self.ws.close()
                         self.ws = None
+            finally:
+                self.lock.release()
 
     def _load_token(self):
         if os.path.exists(TOKEN_PATH):
@@ -242,7 +312,7 @@ class SamsungTVClient:
             with open(TOKEN_PATH, "w", encoding="utf-8") as f:
                 f.write(token.strip())
 
-    def _connect_locked(self):
+    def _connect_locked(self, wait_for_pair=False):
         if self.ws:
             self.ws.close()
             self.ws = None
@@ -253,9 +323,10 @@ class SamsungTVClient:
         if token:
             path += f"&token={quote(token)}"
 
-        ws = SimpleWSSClient(self.host, self.port, path, timeout=35)
+        timeout = 30 if (wait_for_pair or not token) else 6
+        ws = SimpleWSSClient(self.host, self.port, path, connect_timeout=6, io_timeout=3.0)
         try:
-            deadline = time.time() + 35
+            deadline = time.time() + timeout
             while time.time() < deadline:
                 msg = ws.recv_json(timeout=max(1.0, deadline - time.time()))
                 event = msg.get("event", "")
@@ -263,32 +334,41 @@ class SamsungTVClient:
                     new_token = msg.get("data", {}).get("token")
                     if new_token:
                         self._save_token(new_token)
+                    ws.set_runtime_timeout()
                     self.ws = ws
                     return {"paired": True, "has_token": bool(self._load_token())}
                 if event == "ms.channel.unauthorized":
-                    raise PermissionError("Connection denied on TV screen. Try again and select Allow.")
+                    raise PermissionError("Connection denied on TV screen. Tap Pair / Connect and select Allow.")
                 if event == "ms.channel.timeOut":
-                    raise TimeoutError("TV pairing popup timed out. Click Pair / Connect and select Allow on the TV.")
+                    raise TimeoutError("TV pairing popup timed out. Tap Pair / Connect and select Allow on the TV.")
             raise TimeoutError("Timed out waiting for TV response.")
         except Exception:
             ws.close()
             raise
 
-    def ensure_connected(self):
+    def ensure_connected(self, wait_for_pair=True):
         with self.lock:
-            if self.ws is None:
-                return self._connect_locked()
-            return {"paired": True, "has_token": bool(self._load_token())}
+            if self.ws is not None:
+                try:
+                    self.ws.ping_check(timeout=1.2)
+                    return {"paired": True, "has_token": bool(self._load_token())}
+                except Exception:
+                    self.ws.close()
+                    self.ws = None
+            return self._connect_locked(wait_for_pair=wait_for_pair)
 
     def _send_with_retry(self, payloads):
         with self.lock:
             for attempt in range(2):
                 try:
                     if self.ws is None:
-                        self._connect_locked()
-                    for p in payloads:
+                        self._connect_locked(wait_for_pair=False)
+                    else:
+                        self.ws.drain()
+                    for idx, p in enumerate(payloads):
+                        if idx > 0:
+                            time.sleep(0.03)
                         self.ws.send_json(p)
-                        time.sleep(0.04)
                     return
                 except Exception:
                     if self.ws:
@@ -332,31 +412,109 @@ class SamsungTVClient:
         }
         self._send_with_retry([payload])
 
-    def launch_app(self, app_id, meta_tag=None):
-        data = {
-            "appId": app_id,
-            "action_type": "NATIVE_LAUNCH",
-        }
-        if meta_tag:
-            data["metaTag"] = meta_tag
-        payload = {
-            "method": "ms.channel.emit",
-            "params": {
-                "event": "ed.apps.launch",
-                "to": "host",
-                "data": data,
-            },
-        }
+    def _rest_get_app(self, app_id):
         try:
-            self._send_with_retry([payload])
-            return
+            with urllib.request.urlopen(f"http://{self.host}:{self.rest_port}/api/v2/applications/{quote(app_id)}", timeout=2.0) as r:
+                return json.loads(r.read().decode("utf-8"))
         except Exception:
-            if app_id == self.launcher_id and not meta_tag:
-                url = f"http://{self.host}:{self.rest_port}/api/v2/applications/{quote(app_id)}"
-                req = urllib.request.Request(url, data=b"", method="POST")
-                with urllib.request.urlopen(req, timeout=2.0):
-                    return
-            raise
+            return None
+
+    def _rest_post_app(self, app_id, timeout=6.0):
+        url = f"http://{self.host}:{self.rest_port}/api/v2/applications/{quote(app_id)}"
+        req = urllib.request.Request(url, data=b"", method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status == 200
+
+    def _sdb_launch(self, app_id):
+        if not self.sdb_cli:
+            return False
+        try:
+            res = subprocess.run(
+                [self.sdb_cli, "launch", app_id, "--tv", self.host, "--plain"],
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+            return res.returncode == 0
+        except Exception:
+            return False
+
+    def open_home_launcher(self):
+        """Reliably bring Minimal Home to the foreground from any app or TV Plus."""
+        errors = []
+        # 1. REST 8001 POST works independently of WebSocket state and wakes suspended MinimalHome
+        try:
+            if self._rest_post_app(self.launcher_id, timeout=6.0):
+                return
+        except Exception as e:
+            errors.append(str(e))
+
+        # 2. Try SDB launch if Developer Mode + CLI are available
+        if self._sdb_launch(self.launcher_id):
+            return
+
+        # 3. Try WebSocket NATIVE_LAUNCH fallback
+        try:
+            self._send_with_retry([
+                {
+                    "method": "ms.channel.emit",
+                    "params": {
+                        "event": "ed.apps.launch",
+                        "to": "host",
+                        "data": {"appId": self.launcher_id, "action_type": "NATIVE_LAUNCH"},
+                    },
+                }
+            ])
+            return
+        except Exception as e:
+            errors.append(str(e))
+
+        st = self._rest_get_app(self.launcher_id)
+        if st and st.get("visible"):
+            return
+        if errors:
+            raise RuntimeError(errors[-1])
+
+    def launch_app(self, app_id, meta_tag=None):
+        if app_id == self.launcher_id and not meta_tag:
+            self.open_home_launcher()
+            return
+
+        # Opening a specific URL in TV Browser
+        if meta_tag:
+            self._send_with_retry([
+                {
+                    "method": "ms.channel.emit",
+                    "params": {
+                        "event": "ed.apps.launch",
+                        "to": "host",
+                        "data": {"appId": app_id, "action_type": "NATIVE_LAUNCH", "metaTag": meta_tag},
+                    },
+                }
+            ])
+            return
+
+        # 1. If we have a verified Smart Hub numeric ID, REST 8001 reliably opens & foregrounds it
+        hub_id = HUB_APP_IDS.get(app_id)
+        if hub_id:
+            if self._rest_post_app(hub_id, timeout=7.0):
+                return
+
+        # 2. Regional / system Tizen package IDs (Hotstar, JioCinema, SonyLIV, Browser): try SDB first if available
+        if self._sdb_launch(app_id):
+            return
+
+        # 3. Final fallback: WebSocket ed.apps.launch
+        self._send_with_retry([
+            {
+                "method": "ms.channel.emit",
+                "params": {
+                    "event": "ed.apps.launch",
+                    "to": "host",
+                    "data": {"appId": app_id, "action_type": "NATIVE_LAUNCH"},
+                },
+            }
+        ])
 
     def wake_on_lan(self):
         if not self.mac:
@@ -392,14 +550,15 @@ class SamsungTVClient:
 def build_html(tv_ip, launcher_id):
     quick_apps = [
         {"name": "Minimal Home", "id": launcher_id, "color": "#2563eb"},
-        {"name": "Netflix", "id": "org.tizen.netflix-app", "color": "#b91c1c"},
-        {"name": "Prime Video", "id": "org.tizen.primevideo", "color": "#0284c7"},
-        {"name": "YouTube", "id": "9Ur5IzDKqV.TizenYouTube", "color": "#dc2626"},
+        {"name": "Netflix", "id": "3201907018807", "color": "#b91c1c"},
+        {"name": "Prime Video", "id": "3201910019365", "color": "#0284c7"},
+        {"name": "YouTube", "id": "111299001912", "color": "#dc2626"},
         {"name": "JioHotstar", "id": "fiZNCxMH9Y.Hotstar", "color": "#1d4ed8"},
         {"name": "JioCinema", "id": "KCKrPXpbAS.JioCinema", "color": "#a21caf"},
         {"name": "SonyLIV", "id": "EUKHUxrGQA.SonyLIV", "color": "#ca8a04"},
-        {"name": "Zee 5", "id": "wKDM33Rods.ZEE5", "color": "#7c3aed"},
-        {"name": "Spotify", "id": "rJeHak5zRg.Spotify", "color": "#15803d"},
+        {"name": "Zee 5", "id": "3201810017104", "color": "#7c3aed"},
+        {"name": "Spotify", "id": "3201606009684", "color": "#15803d"},
+        {"name": "Apple TV", "id": "3201807016597", "color": "#475569"},
         {"name": "Internet", "id": "org.tizen.browser", "color": "#334155"},
     ]
     app_buttons_html = "\n".join(
@@ -424,7 +583,9 @@ def build_html(tv_ip, launcher_id):
   .wrap {{ max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }}
   .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 12px; }}
   .top-row {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
-  .brand {{ font-size: 16px; font-weight: 700; }}
+  .brand {{ font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }}
+  .dot {{ width: 9px; height: 9px; border-radius: 50%; background: #64748b; display: inline-block; }}
+  .dot.on {{ background: #22c55e; }}
   .sub {{ font-size: 12px; color: var(--muted); }}
   .status {{ font-size: 12px; padding: 8px 12px; border-radius: 10px; background: #10141e; color: var(--muted); border: 1px solid var(--border); }}
   .status.ok {{ color: #6ee7b7; border-color: rgba(16,185,129,0.4); }}
@@ -432,6 +593,7 @@ def build_html(tv_ip, launcher_id):
 
   button {{ font: inherit; font-weight: 600; border: 1px solid var(--border); border-radius: 12px; background: var(--btn); color: var(--text); padding: 11px 10px; cursor: pointer; touch-action: manipulation; user-select: none; }}
   button:active {{ transform: scale(0.95); background: var(--btn-hi); }}
+  button:disabled {{ opacity: 0.6; cursor: wait; }}
   button.primary {{ background: var(--accent); border-color: var(--accent); color: #fff; }}
   button.power {{ background: var(--red); border-color: var(--red); color: #fff; }}
   button.wake {{ background: var(--green); border-color: var(--green); color: #fff; }}
@@ -473,8 +635,8 @@ def build_html(tv_ip, launcher_id):
   <div class="card">
     <div class="top-row" style="margin-bottom:10px;">
       <div>
-        <div class="brand">Samsung TV Remote</div>
-        <div class="sub">Primary Wi-Fi Remote · {tv_ip}</div>
+        <div class="brand"><span id="tv-dot" class="dot"></span> Samsung TV Remote</div>
+        <div class="sub">TV: {tv_ip} · <span id="tv-state">Checking...</span></div>
       </div>
       <button onclick="pairTV()" style="padding:8px 12px; font-size:13px;">Pair / Connect</button>
     </div>
@@ -487,13 +649,13 @@ def build_html(tv_ip, launcher_id):
     </div>
 
     <div class="home-row">
-      <button class="home-launcher" onclick="openLauncher()">🏠 Home (Minimal Launcher)</button>
+      <button id="home-btn" class="home-launcher" onclick="openLauncher()">🏠 Home (Minimal Launcher)</button>
       <button onclick="sendKey('KEY_RETURN')">↩ Back</button>
       <button onclick="sendKey('KEY_HOME')">TV Hub</button>
     </div>
   </div>
 
-  <div id="status" class="status">Ready · Home opens Minimal Home directly. (On Mac: Arrows, Enter, Space, Backspace, H = Home)</div>
+  <div id="status" class="status">Ready · Hold arrows/Vol/CH to repeat.</div>
 
   <div class="tabs">
     <button class="tab active" onclick="showTab('remote', this)">Remote</button>
@@ -505,27 +667,27 @@ def build_html(tv_ip, launcher_id):
     <div class="card">
       <div class="remote-split">
         <div class="rocker">
-          <button onclick="sendKey('KEY_VOLUP')">＋</button>
+          <button data-hold="KEY_VOLUP" onclick="sendKey('KEY_VOLUP')">＋</button>
           <div class="lbl">VOL</div>
-          <button onclick="sendKey('KEY_VOLDOWN')">－</button>
+          <button data-hold="KEY_VOLDOWN" onclick="sendKey('KEY_VOLDOWN')">－</button>
         </div>
 
         <div class="dpad">
           <div class="empty"></div>
-          <button onclick="sendKey('KEY_UP')">▲</button>
+          <button data-hold="KEY_UP" onclick="sendKey('KEY_UP')">▲</button>
           <div class="empty"></div>
-          <button onclick="sendKey('KEY_LEFT')">◀</button>
+          <button data-hold="KEY_LEFT" onclick="sendKey('KEY_LEFT')">◀</button>
           <button class="ok-btn" onclick="sendKey('KEY_ENTER')">OK</button>
-          <button onclick="sendKey('KEY_RIGHT')">▶</button>
+          <button data-hold="KEY_RIGHT" onclick="sendKey('KEY_RIGHT')">▶</button>
           <div class="empty"></div>
-          <button onclick="sendKey('KEY_DOWN')">▼</button>
+          <button data-hold="KEY_DOWN" onclick="sendKey('KEY_DOWN')">▼</button>
           <div class="empty"></div>
         </div>
 
         <div class="rocker">
-          <button onclick="sendKey('KEY_CHUP')">▲</button>
+          <button data-hold="KEY_CHUP" onclick="sendKey('KEY_CHUP')">▲</button>
           <div class="lbl">CH</div>
-          <button onclick="sendKey('KEY_CHDOWN')">▼</button>
+          <button data-hold="KEY_CHDOWN" onclick="sendKey('KEY_CHDOWN')">▼</button>
         </div>
       </div>
 
@@ -606,6 +768,9 @@ def build_html(tv_ip, launcher_id):
 const statusEl = document.getElementById('status');
 const txtEl = document.getElementById('txt');
 const urlEl = document.getElementById('direct-url');
+const dotEl = document.getElementById('tv-dot');
+const stateEl = document.getElementById('tv-state');
+let busyLaunch = false;
 
 function setStatus(msg, cls) {{
   statusEl.textContent = msg;
@@ -619,43 +784,79 @@ function showTab(name, btn) {{
   document.getElementById('pane-' + name).classList.add('active');
 }}
 
-async function api(path, body) {{
+async function api(path, body, timeoutMs = 4500) {{
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {{
     const res = await fetch(path, {{
       method: 'POST',
       headers: {{ 'Content-Type': 'application/json' }},
-      body: JSON.stringify(body || {{}})
+      body: JSON.stringify(body || {{}}),
+      signal: ctrl.signal
     }});
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'Request failed');
     return data;
   }} catch (e) {{
-    setStatus(e.message, 'err');
+    const msg = e.name === 'AbortError' ? 'TV took too long to respond' : e.message;
+    setStatus(msg, 'err');
     throw e;
+  }} finally {{
+    clearTimeout(timer);
+  }}
+}}
+
+async function refreshStatus() {{
+  if (document.hidden) return;
+  try {{
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    dotEl.className = d.online ? 'dot on' : 'dot';
+    stateEl.textContent = d.online ? 'Online' : 'Standby / Off';
+  }} catch (e) {{
+    dotEl.className = 'dot';
+    stateEl.textContent = 'Server unreachable';
   }}
 }}
 
 async function pairTV() {{
-  setStatus('Connecting... if asked on the TV screen, select Allow.', '');
-  await api('/api/connect', {{}});
+  setStatus('Connecting... if asked on TV, select Allow.', '');
+  await api('/api/connect', {{}}, 32000);
   setStatus('Connected & paired with TV!', 'ok');
+  refreshStatus();
 }}
 
 async function openLauncher() {{
+  if (busyLaunch) return;
+  busyLaunch = true;
+  const btn = document.getElementById('home-btn');
+  btn.disabled = true;
   setStatus('Opening Minimal Home...', '');
-  await api('/api/home', {{}});
-  setStatus('Minimal Home opened!', 'ok');
+  try {{
+    await api('/api/home', {{}}, 15000);
+    setStatus('Minimal Home opened!', 'ok');
+  }} finally {{
+    busyLaunch = false;
+    btn.disabled = false;
+  }}
 }}
 
 async function powerAction() {{
-  const data = await api('/api/power', {{}});
+  const data = await api('/api/power', {{}}, 5000);
   setStatus(data.message || 'Power command sent', 'ok');
+  setTimeout(refreshStatus, 1500);
 }}
 
 async function launchApp(appId, name) {{
+  if (busyLaunch) return;
+  busyLaunch = true;
   setStatus('Opening ' + name + '...', '');
-  await api('/api/launch', {{ appId }});
-  setStatus('Opened ' + name, 'ok');
+  try {{
+    await api('/api/launch', {{ appId }}, 15000);
+    setStatus('Opened ' + name, 'ok');
+  }} finally {{
+    busyLaunch = false;
+  }}
 }}
 
 async function openUrlOnTv() {{
@@ -663,7 +864,7 @@ async function openUrlOnTv() {{
   if (!url) {{ setStatus('Enter a website URL first.', 'err'); return; }}
   if (!/^[a-z]+:\\/\\//i.test(url)) url = 'https://' + url;
   setStatus('Opening ' + url + ' on TV...', '');
-  await api('/api/open_url', {{ url }});
+  await api('/api/open_url', {{ url }}, 8000);
   setStatus('Launched browser to ' + url, 'ok');
 }}
 
@@ -671,19 +872,45 @@ async function sendText(submit) {{
   const text = txtEl.value.trim();
   if (!text) {{ setStatus('Type or paste something first.', 'err'); return; }}
   setStatus('Sending text to TV...', '');
-  await api('/api/text', {{ text, submit }});
+  await api('/api/text', {{ text, submit }}, 6000);
   setStatus(submit ? 'Sent & pressed Enter!' : 'Typed onto TV!', 'ok');
 }}
 
 async function sendKey(key) {{
-  await api('/api/key', {{ key }});
-  setStatus('Sent ' + key.replace('KEY_', ''), 'ok');
+  try {{
+    await api('/api/key', {{ key }}, 4000);
+    setStatus('Sent ' + key.replace('KEY_', ''), 'ok');
+  }} catch (e) {{}}
 }}
 
 function clearBox() {{
   txtEl.value = '';
   txtEl.focus();
 }}
+
+/* Hold-to-repeat on D-pad, Volume, and Channel buttons */
+document.querySelectorAll('button[data-hold]').forEach((btn) => {{
+  let holdTimer = null, repeatTimer = null, didRepeat = false;
+  const key = btn.getAttribute('data-hold');
+  const start = () => {{
+    didRepeat = false;
+    holdTimer = setTimeout(() => {{
+      didRepeat = true;
+      repeatTimer = setInterval(() => sendKey(key), 180);
+    }}, 380);
+  }};
+  const stop = (e) => {{
+    clearTimeout(holdTimer);
+    clearInterval(repeatTimer);
+    if (didRepeat && e && e.cancelable) e.preventDefault();
+  }};
+  btn.addEventListener('touchstart', start, {{ passive: true }});
+  btn.addEventListener('touchend', stop);
+  btn.addEventListener('touchcancel', stop);
+  btn.addEventListener('mousedown', start);
+  btn.addEventListener('mouseup', stop);
+  btn.addEventListener('mouseleave', stop);
+}});
 
 txtEl.addEventListener('keydown', (e) => {{
   if (e.key === 'Enter' && !e.shiftKey) {{
@@ -704,6 +931,9 @@ document.addEventListener('keydown', (e) => {{
   if (e.key === 'h' || e.key === 'H') {{ e.preventDefault(); openLauncher(); return; }}
   if (map[e.key]) {{ e.preventDefault(); sendKey(map[e.key]); }}
 }});
+
+refreshStatus();
+setInterval(refreshStatus, 8000);
 </script>
 </body>
 </html>
@@ -747,10 +977,10 @@ def make_handler(tv_client, html_page):
 
             try:
                 if self.path == "/api/connect":
-                    info = tv_client.ensure_connected()
+                    info = tv_client.ensure_connected(wait_for_pair=True)
                     self._send_json(200, {"ok": True, **info})
                 elif self.path == "/api/home":
-                    tv_client.launch_app(tv_client.launcher_id)
+                    tv_client.open_home_launcher()
                     self._send_json(200, {"ok": True})
                 elif self.path == "/api/power":
                     if tv_client.is_online():
