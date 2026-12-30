@@ -16,6 +16,7 @@
     'rJeHak5zRg.Spotify': true,
     'org.tizen.apple.apple-music': true,
     'org.tizen.browser': true,
+    'AprZAARz4r.Jellyfin': true,
     'tVMon1t0R1.TVMonitor': true
   };
 
@@ -24,6 +25,7 @@
     'org.tizen.primevideo',
     '9Ur5IzDKqV.TizenYouTube',
     'fiZNCxMH9Y.Hotstar',
+    'AprZAARz4r.Jellyfin',
     'rJeHak5zRg.Spotify',
     'org.tizen.browser'
   ];
@@ -43,6 +45,7 @@
     'rJeHak5zRg.Spotify': { bg: '#1DB954', icon: 'icons/spotify.svg', kicker: 'Music', sub: 'Playlists, albums, and podcasts.' },
     'org.tizen.apple.apple-music': { bg: '#FA243C', svg: '<svg class="brand-svg" viewBox="0 0 140 80"><path d="M62 56V25l24-5v30" fill="none" stroke="#FFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="57" cy="56" r="6" fill="#FFF"/><circle cx="81" cy="51" r="6" fill="#FFF"/></svg>', kicker: 'Music', sub: 'Lossless audio, playlists, and radio.' },
     'org.tizen.browser': { bg: '#1D4ED8', svg: '<svg class="brand-svg" viewBox="0 0 140 80"><circle cx="70" cy="40" r="22" fill="none" stroke="#FFF" stroke-width="3"/><ellipse cx="70" cy="40" rx="10" ry="22" fill="none" stroke="#FFF" stroke-width="2.5"/><line x1="48" y1="40" x2="92" y2="40" stroke="#FFF" stroke-width="2.5"/></svg>', kicker: 'Web Browser', sub: 'Browse the web and saved shortcuts.' },
+    'AprZAARz4r.Jellyfin': { bg: '#1F2D6B', icon: 'icons/jellyfin.svg', kicker: 'Media Server', sub: 'Movies, shows, and media from your Jellyfin server.' },
     'tVMon1t0R1.TVMonitor': { bg: '#0F293A', svg: '<svg class="brand-svg" viewBox="0 0 140 80"><rect x="34" y="14" width="72" height="44" rx="8" fill="none" stroke="#38BDF8" stroke-width="3"/><polyline points="42,44 56,36 66,42 78,24 90,34 98,28" fill="none" stroke="#34D399" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="70" y="72" text-anchor="middle" fill="#E2E8F0" font-size="14" font-weight="700" font-family="sans-serif">TV Monitor</text></svg>', kicker: 'Diagnostics', sub: 'Live CPU, RAM, storage, network, and power status.' }
   };
 
@@ -101,13 +104,21 @@
       var raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         var p = JSON.parse(raw);
-        return {
+        var loadedShelf = Array.isArray(p.shelfIds) ? p.shelfIds : DEFAULT_SHELF.slice();
+        var loadedHidden = p.hiddenIds || {};
+        var migrated = false;
+        if (!p.addedJellyfin) {
+          if (loadedShelf.indexOf('AprZAARz4r.Jellyfin') === -1) loadedShelf.push('AprZAARz4r.Jellyfin');
+          delete loadedHidden['AprZAARz4r.Jellyfin'];
+          migrated = true;
+        }
+        var out = {
           title: typeof p.title === 'string' ? p.title : DEFAULT_PREFS.title,
           appearance: (p.appearance === 'day' || p.appearance === 'auto') ? p.appearance : 'night',
           topMode: p.topMode === 'spotlight' ? 'spotlight' : 'clock',
           showCaps: !!p.showCaps,
-          shelfIds: Array.isArray(p.shelfIds) ? p.shelfIds : DEFAULT_SHELF.slice(),
-          hiddenIds: p.hiddenIds || {},
+          shelfIds: loadedShelf,
+          hiddenIds: loadedHidden,
           immichUrl: typeof p.immichUrl === 'string' ? p.immichUrl : '',
           immichKey: typeof p.immichKey === 'string' ? p.immichKey : '',
           immichAlbumIds: Array.isArray(p.immichAlbumIds) ? p.immichAlbumIds : [],
@@ -118,8 +129,13 @@
           immichOverlay: p.immichOverlay !== false,
           immichHomeFrame: p.immichHomeFrame !== false,
           immichIdle: typeof p.immichIdle === 'number' ? p.immichIdle : 0,
+          addedJellyfin: true,
           sites: Array.isArray(p.sites) ? p.sites : DEFAULT_PREFS.sites.slice()
         };
+        if (migrated) {
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(out)); } catch (e2) {}
+        }
+        return out;
       }
     } catch (e) {}
     return {
@@ -139,6 +155,7 @@
       immichOverlay: true,
       immichHomeFrame: true,
       immichIdle: 0,
+      addedJellyfin: true,
       sites: DEFAULT_PREFS.sites.slice()
     };
   }
@@ -416,11 +433,16 @@
   function applyFocus() {
     clearFocus();
     if (activeSheet) {
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+        try { document.activeElement.blur(); } catch (e) {}
+      }
       if (sheetItems[sheetIdx]) {
         var el = sheetItems[sheetIdx];
         el.classList.add('focus');
-        el.focus();
-        if (el.scrollIntoView) try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+        if (el.tagName !== 'INPUT') {
+          try { el.focus(); } catch (e2) {}
+        }
+        if (el.scrollIntoView) try { el.scrollIntoView({ block: 'nearest' }); } catch (e3) {}
       }
       return;
     }
@@ -782,6 +804,7 @@
   var pfPaused = false;
   var pfFocusSettings = false;
   var pfLoading = false;
+  var pfLoadTimer = 0;
   var pfGen = 0;
   var pfPhotos = [];
   var pfIndex = 0;
@@ -808,30 +831,51 @@
     return u;
   }
 
-  function immichJson(path, apiKey, onOk, onErr) {
+  function immichRequest(method, path, bodyObj, apiKey, onOk, onErr, timeoutMs) {
     var base = cleanImmichBase(prefs.immichUrl);
     if (!base) { onErr('Enter your Immich Server URL first'); return; }
+    var settled = false;
+    function fail(msg) {
+      if (settled) return;
+      settled = true;
+      onErr(msg);
+    }
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', base + path, true);
-    xhr.timeout = 12000;
+    xhr.open(method, base + path, true);
+    xhr.timeout = timeoutMs || 20000;
     xhr.setRequestHeader('x-api-key', apiKey);
     xhr.setRequestHeader('Accept', 'application/json');
+    if (bodyObj !== null) xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onreadystatechange = function () {
-      if (xhr.readyState !== 4) return;
+      if (xhr.readyState !== 4 || settled) return;
       if (xhr.status >= 200 && xhr.status < 300) {
-        try { onOk(JSON.parse(xhr.responseText)); }
-        catch (e) { onErr('Invalid JSON response from Immich'); }
+        settled = true;
+        try {
+          var parsed = JSON.parse(xhr.responseText);
+          onOk(parsed);
+        } catch (e) {
+          onErr('Immich JSON error: ' + (e && e.message ? e.message : 'parse failed'));
+        }
       } else if (xhr.status === 401 || xhr.status === 403) {
-        onErr('Invalid Immich API key (' + xhr.status + ')');
+        fail('Invalid Immich API key (' + xhr.status + ')');
       } else if (xhr.status === 0) {
-        onErr('Cannot reach Immich server (check URL & Wi-Fi)');
+        fail('Cannot reach Immich server (check URL & Wi-Fi)');
       } else {
-        onErr('Immich error HTTP ' + xhr.status);
+        fail('Immich error HTTP ' + xhr.status);
       }
     };
-    xhr.onerror = function () { onErr('Network error reaching Immich'); };
-    xhr.ontimeout = function () { onErr('Timed out connecting to Immich'); };
-    xhr.send();
+    xhr.onerror = function () { fail('Network error reaching Immich'); };
+    xhr.ontimeout = function () { fail('Timed out connecting to Immich'); };
+    try { xhr.send(bodyObj !== null ? JSON.stringify(bodyObj) : null); }
+    catch (e) { fail('Failed to contact Immich server'); }
+  }
+
+  function immichJson(path, apiKey, onOk, onErr) {
+    immichRequest('GET', path, null, apiKey, onOk, onErr, 20000);
+  }
+
+  function immichPostJson(path, bodyObj, apiKey, onOk, onErr) {
+    immichRequest('POST', path, bodyObj, apiKey, onOk, onErr, 15000);
   }
 
   function immichBlob(path, apiKey, onOk, onErr, slotRef) {
@@ -841,34 +885,39 @@
     } else if (hfXhr) {
       try { hfXhr.abort(); } catch (e) {}
     }
+    var settled = false;
     var xhr = new XMLHttpRequest();
+    function clearRef() {
+      if (!slotRef && pfActiveXhr === xhr) pfActiveXhr = null;
+      if (slotRef && hfXhr === xhr) hfXhr = null;
+    }
+    function fail(msg) {
+      if (settled) return;
+      settled = true;
+      clearRef();
+      onErr(msg);
+    }
     if (!slotRef) pfActiveXhr = xhr;
     else hfXhr = xhr;
     xhr.open('GET', base + path, true);
-    xhr.timeout = 15000;
+    xhr.timeout = 18000;
     xhr.responseType = 'blob';
     xhr.setRequestHeader('x-api-key', apiKey);
     xhr.onreadystatechange = function () {
-      if (xhr.readyState !== 4) return;
-      if (!slotRef && pfActiveXhr === xhr) pfActiveXhr = null;
-      if (slotRef && hfXhr === xhr) hfXhr = null;
+      if (xhr.readyState !== 4 || settled) return;
       if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
-        onOk(xhr.response);
+        settled = true;
+        clearRef();
+        var ct = '';
+        try { ct = xhr.getResponseHeader('Content-Type') || ''; } catch (e) {}
+        onOk(xhr.response, ct);
       } else {
-        onErr('Failed to load photo (' + xhr.status + ')');
+        fail('Failed to load photo (' + xhr.status + ')');
       }
     };
-    xhr.onerror = function () {
-      if (!slotRef && pfActiveXhr === xhr) pfActiveXhr = null;
-      if (slotRef && hfXhr === xhr) hfXhr = null;
-      onErr('Photo download error');
-    };
-    xhr.ontimeout = function () {
-      if (!slotRef && pfActiveXhr === xhr) pfActiveXhr = null;
-      if (slotRef && hfXhr === xhr) hfXhr = null;
-      onErr('Photo download timeout');
-    };
-    xhr.send();
+    xhr.onerror = function () { fail('Photo download error'); };
+    xhr.ontimeout = function () { fail('Photo download timeout'); };
+    try { xhr.send(); } catch (e) { fail('Photo request failed'); }
   }
 
   function setImmichStatus(msg) {
@@ -1030,6 +1079,7 @@
 
   function loadImmichAlbums() {
     savePhotoFieldsFromInputs();
+    clearImmichCache();
     if (!prefs.immichUrl || !prefs.immichKey) {
       setImmichStatus('Enter both Server URL and API Key.');
       showToast('Enter URL & API Key');
@@ -1093,47 +1143,102 @@
     }
   }
 
-  function fetchImmichAssets(onDone, onErr) {
+  var immichCache = { key: '', items: [], ts: 0 };
+
+  function clearImmichCache() {
+    immichCache = { key: '', items: [], ts: 0 };
+  }
+
+  function albumNameById(id) {
+    for (var i = 0; i < prefs.immichAlbums.length; i++) {
+      if (prefs.immichAlbums[i].id === id) return prefs.immichAlbums[i].name || '';
+    }
+    return '';
+  }
+
+  function extractAssets(arr, defaultAlbum, collected, seenAssets) {
+    if (!Array.isArray(arr)) return;
+    for (var i = 0; i < arr.length; i++) {
+      var as = arr[i];
+      if (!as || !as.id || seenAssets[as.id]) continue;
+      if (String(as.type || '').toUpperCase() !== 'IMAGE') continue;
+      seenAssets[as.id] = true;
+      var ex = as.exifInfo || {};
+      collected.push({
+        id: as.id,
+        album: defaultAlbum || '',
+        date: ex.dateTimeOriginal || as.fileCreatedAt || '',
+        city: ex.city || '',
+        country: ex.country || ''
+      });
+    }
+  }
+
+  function fetchImmichAssets(onDone, onErr, onProgress) {
     var ids = prefs.immichAlbumIds.slice();
+    var cacheKey = cleanImmichBase(prefs.immichUrl) + '|' + prefs.immichKey.slice(-6) + '|' + ids.join(',');
+    if (immichCache.key === cacheKey && immichCache.items.length > 0 && (Date.now() - immichCache.ts) < 600000) {
+      var cachedCopy = immichCache.items.slice();
+      if (prefs.immichShuffle) shuffleArray(cachedCopy);
+      else cachedCopy.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+      onDone(cachedCopy);
+      return;
+    }
+
     var collected = [];
     var seenAssets = {};
-    var doneCount = 0;
-    var firstErr = '';
 
-    ids.forEach(function (albId) {
-      immichJson('/api/albums/' + encodeURIComponent(albId), prefs.immichKey, function (alb) {
-        var name = alb.albumName || '';
-        var assets = Array.isArray(alb.assets) ? alb.assets : [];
-        assets.forEach(function (as) {
-          if (!as || !as.id || as.type !== 'IMAGE' || seenAssets[as.id]) return;
-          seenAssets[as.id] = true;
-          var ex = as.exifInfo || {};
-          collected.push({
-            id: as.id,
-            album: name,
-            date: ex.dateTimeOriginal || as.fileCreatedAt || '',
-            city: ex.city || '',
-            country: ex.country || ''
-          });
-        });
-        finishAlbumFetch();
-      }, function (err) {
-        if (!firstErr) firstErr = err;
-        finishAlbumFetch();
-      });
-    });
-
-    function finishAlbumFetch() {
-      doneCount++;
-      if (doneCount < ids.length) return;
+    function finalize(firstErr) {
       if (collected.length === 0) {
         onErr(firstErr || 'No photos found in selected albums');
         return;
       }
-      if (prefs.immichShuffle) shuffleArray(collected);
-      else collected.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-      onDone(collected);
+      immichCache = { key: cacheKey, items: collected.slice(), ts: Date.now() };
+      var out = collected.slice();
+      if (prefs.immichShuffle) shuffleArray(out);
+      else out.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+      onDone(out);
     }
+
+    var perAlbum = Math.max(25, Math.min(100, Math.floor(240 / Math.max(1, ids.length))));
+    var albIdx = 0;
+    var firstErr = '';
+
+    function fetchNextAlbum() {
+      if (albIdx >= ids.length) {
+        finalize(firstErr);
+        return;
+      }
+      var albId = ids[albIdx];
+      var pos = albIdx + 1;
+      var albTitle = albumNameById(albId) || 'Immich Album';
+      albIdx++;
+      if (onProgress) onProgress('Loading album ' + pos + '/' + ids.length + ' (' + collected.length + ' photos)...');
+
+      immichPostJson('/api/search/metadata', {
+        albumIds: [albId],
+        type: 'IMAGE',
+        page: 1,
+        size: perAlbum
+      }, prefs.immichKey, function (res) {
+        var items = (res && res.assets && Array.isArray(res.assets.items)) ? res.assets.items
+          : (res && Array.isArray(res.items)) ? res.items
+          : (Array.isArray(res) ? res : []);
+        extractAssets(items, albTitle, collected, seenAssets);
+        fetchNextAlbum();
+      }, function (searchErr) {
+        immichJson('/api/albums/' + encodeURIComponent(albId), prefs.immichKey, function (alb) {
+          var arr = (alb && Array.isArray(alb.assets)) ? alb.assets : [];
+          extractAssets(arr.slice(0, perAlbum), (alb && alb.albumName) || albTitle, collected, seenAssets);
+          fetchNextAlbum();
+        }, function (albErr) {
+          if (!firstErr) firstErr = albErr || searchErr;
+          fetchNextAlbum();
+        });
+      });
+    }
+
+    fetchNextAlbum();
   }
 
   function stopHomeFrame() {
@@ -1161,17 +1266,19 @@
     }
     if (pfActive || document.hidden) return;
     var gen = hfGen;
-    hfActive = true;
-    var el = document.getElementById('home-frame');
-    el.className = 'layer active' + (prefs.immichFit === 'contain' ? ' fit-contain' : '');
-    applyLook();
 
     fetchImmichAssets(function (collected) {
       if (gen !== hfGen || pfActive || document.hidden || !prefs.immichHomeFrame) return;
+      hfActive = true;
+      var el = document.getElementById('home-frame');
+      el.className = 'layer active' + (prefs.immichFit === 'contain' ? ' fit-contain' : '');
+      applyLook();
       hfPhotos = collected;
       hfIndex = 0;
       showHomePhotoAt(0, gen);
-    }, function () {});
+    }, function () {
+      if (gen === hfGen) stopHomeFrame();
+    });
   }
 
   function showHomePhotoAt(idx, gen) {
@@ -1207,43 +1314,81 @@
     }, true);
   }
 
-  function startPhotoFrame() {
+  function startPhotoFrame(fromIdle) {
     if (activeSheet === 'sheet-photo') savePhotoFieldsFromInputs();
     if (!prefs.immichUrl || !prefs.immichKey) {
-      showToast('Configure Immich URL & API key first');
-      openPhotoSheet();
+      if (!fromIdle) {
+        showToast('Configure Immich URL & API key first');
+        openPhotoSheet('Enter both Server URL and API Key.');
+      }
       return;
     }
     if (!prefs.immichAlbumIds || prefs.immichAlbumIds.length === 0) {
-      showToast('Select at least one album');
-      if (activeSheet !== 'sheet-photo') openPhotoSheet();
+      if (!fromIdle) {
+        showToast('Select at least one album');
+        if (activeSheet !== 'sheet-photo') openPhotoSheet('Select at least one album first.');
+      }
       return;
     }
 
-    if (pfLoading) return;
+    if (pfLoading) {
+      if (!fromIdle) {
+        clearTimeout(pfLoadTimer);
+        pfLoading = false;
+        openPhotoSheet('Previous request cancelled — verify Server URL & API key.');
+      }
+      return;
+    }
     pfLoading = true;
-    showToast('Loading photos from Immich...');
+    clearTimeout(pfLoadTimer);
+    pfLoadTimer = setTimeout(function () {
+      if (!pfLoading) return;
+      pfLoading = false;
+      if (!fromIdle) openPhotoSheet('Timed out loading photos from Immich.');
+    }, 30000);
+    if (!fromIdle) {
+      setImmichStatus('Fetching photos from Immich...');
+      showToast('Loading photos from Immich...');
+    }
 
     fetchImmichAssets(function (collected) {
-      pfLoading = false;
-      pfActive = true;
-      if (activeSheet) closeSheet();
-      if (zone === 'drawer') closeDrawer();
-      stopHomeFrame();
-      pfGen++;
-      clearTimeout(pfTimer);
-      clearTimeout(pfIdleTimer);
-      pfPhotos = collected;
-      pfIndex = 0;
-      pfPaused = false;
-      pfFocusSettings = false;
-      updatePhotoFrameClasses();
-      document.getElementById('photo-saver').classList.add('open');
-      showPhotoHint();
-      showPhotoAt(0, true);
+      try {
+        clearTimeout(pfLoadTimer);
+        pfLoading = false;
+        pfActive = true;
+        if (activeSheet) {
+          document.getElementById(activeSheet).className = 'layer sheet';
+          activeSheet = '';
+          sheetItems = [];
+        }
+        if (zone === 'drawer') closeDrawer();
+        stopHomeFrame();
+        pfGen++;
+        clearTimeout(pfTimer);
+        clearTimeout(pfIdleTimer);
+        pfPhotos = collected;
+        pfIndex = 0;
+        pfPaused = false;
+        pfFocusSettings = false;
+        updatePhotoFrameClasses();
+        document.getElementById('photo-saver').classList.add('open');
+        showPhotoHint();
+        showPhotoAt(0, true);
+      } catch (e) {
+        pfLoading = false;
+        pfActive = false;
+        var em = 'Frame error: ' + (e && e.message ? e.message : String(e));
+        showToast(em);
+        if (!fromIdle) openPhotoSheet(em);
+      }
     }, function (err) {
+      clearTimeout(pfLoadTimer);
       pfLoading = false;
       showToast(err);
+      if (!fromIdle) openPhotoSheet(err);
+      else setImmichStatus(err);
+    }, function (prog) {
+      if (!fromIdle) setImmichStatus(prog);
     });
   }
 
@@ -1281,15 +1426,16 @@
     return parts.join('  ·  ');
   }
 
-  function showPhotoAt(idx, manual) {
+  function showPhotoAt(idx, manual, sizeOpt) {
     if (!pfActive || !pfPhotos.length) return;
     if (!manual && pfPaused) return;
     clearTimeout(pfTimer);
     var gen = pfGen;
+    var reqSize = sizeOpt || 'preview';
     pfIndex = ((idx % pfPhotos.length) + pfPhotos.length) % pfPhotos.length;
     var item = pfPhotos[pfIndex];
 
-    immichBlob('/api/assets/' + encodeURIComponent(item.id) + '/thumbnail?size=preview', prefs.immichKey, function (blob) {
+    immichBlob('/api/assets/' + encodeURIComponent(item.id) + '/thumbnail?size=' + reqSize, prefs.immichKey, function (blob, ct) {
       if (!pfActive || gen !== pfGen || (!manual && pfPaused)) return;
       var nextSlot = pfSlot === 'a' ? 'b' : 'a';
       var nextImg = document.getElementById('pf-img-' + nextSlot);
@@ -1311,10 +1457,20 @@
       };
       nextImg.onerror = function () {
         URL.revokeObjectURL(objUrl);
-        if (pfActive && gen === pfGen && !pfPaused) scheduleNextPhoto(2000);
+        if (reqSize === 'preview' && pfActive && gen === pfGen) {
+          showPhotoAt(idx, manual, 'thumbnail');
+          return;
+        }
+        document.getElementById('pf-meta').textContent = 'Decode failed (' + (ct || 'unknown') + ', ' + (blob ? blob.size : 0) + 'B) — ▲ Settings';
+        if (pfActive && gen === pfGen && !pfPaused) scheduleNextPhoto(2500);
       };
       nextImg.src = objUrl;
-    }, function () {
+    }, function (err) {
+      if (reqSize === 'preview' && pfActive && gen === pfGen) {
+        showPhotoAt(idx, manual, 'thumbnail');
+        return;
+      }
+      document.getElementById('pf-meta').textContent = (err || 'Photo load failed') + ' — press ▲ for Settings';
       if (pfActive && gen === pfGen && !pfPaused) scheduleNextPhoto(2500);
     });
   }
@@ -1354,7 +1510,7 @@
     clearTimeout(pfIdleTimer);
     if (pfActive || activeSheet || document.hidden || !prefs.immichIdle || !prefs.immichUrl || !prefs.immichKey || !prefs.immichAlbumIds.length) return;
     pfIdleTimer = setTimeout(function () {
-      if (!pfActive && !activeSheet && !document.hidden) startPhotoFrame();
+      if (!pfActive && !activeSheet && !document.hidden) startPhotoFrame(true);
     }, prefs.immichIdle * 1000);
   }
 
@@ -1370,51 +1526,118 @@
     }
   }, true);
 
-  function openPhotoSheet() {
+  function openPhotoSheet(errMsg) {
+    var msg = (typeof errMsg === 'string' && errMsg) ? errMsg : '';
+    if (activeSheet && activeSheet !== 'sheet-photo') {
+      document.getElementById(activeSheet).className = 'layer sheet';
+    }
     renderPhotoSheetControls();
-    setImmichStatus(prefs.immichAlbums.length ? (prefs.immichAlbums.length + ' albums (' + prefs.immichAlbumIds.length + ' selected)') : 'Enter URL and API key, then load albums.');
+    if (msg) {
+      setImmichStatus(msg);
+    } else {
+      setImmichStatus(prefs.immichAlbums.length ? (prefs.immichAlbums.length + ' albums (' + prefs.immichAlbumIds.length + ' selected)') : 'Enter URL and API key, then load albums.');
+    }
     activeSheet = 'sheet-photo';
     document.getElementById('sheet-photo').className = 'layer sheet open';
     sheetItems = collectSheetItems('sheet-photo');
-    sheetIdx = (prefs.immichUrl && prefs.immichKey && prefs.immichAlbumIds.length > 0) ? 0 : 2;
+    sheetIdx = msg ? 2 : ((prefs.immichUrl && prefs.immichKey && prefs.immichAlbumIds.length > 0) ? 0 : 2);
     applyFocus();
   }
 
   function moveSheetFocus(dx, dy) {
     if (!sheetItems.length) return;
-    var cur = sheetItems[sheetIdx] || sheetItems[0];
-    var r = cur.getBoundingClientRect();
-    var cx = r.left + r.width / 2;
-    var cy = r.top + r.height / 2;
-    var bestIdx = -1;
-    var bestScore = Infinity;
-
+    var items = [];
     for (var i = 0; i < sheetItems.length; i++) {
-      if (i === sheetIdx) continue;
       var el = sheetItems[i];
-      if (el.offsetParent === null) continue;
+      if (!el || el.offsetParent === null) continue;
       var cr = el.getBoundingClientRect();
-      var nx = cr.left + cr.width / 2;
-      var ny = cr.top + cr.height / 2;
-      var vx = nx - cx;
-      var vy = ny - cy;
+      if (cr.width <= 0 || cr.height <= 0) continue;
+      items.push({
+        idx: i,
+        el: el,
+        left: cr.left,
+        right: cr.right,
+        w: cr.width,
+        h: cr.height,
+        cx: cr.left + cr.width / 2,
+        cy: cr.top + cr.height / 2
+      });
+    }
+    if (!items.length) return;
 
-      if (dx !== 0) {
-        if (dx > 0 && vx <= 6) continue;
-        if (dx < 0 && vx >= -6) continue;
-        if (Math.abs(vy) > Math.max(r.height, cr.height) * 0.9) continue;
-        var scoreH = Math.abs(vx) + Math.abs(vy) * 4;
-        if (scoreH < bestScore) { bestScore = scoreH; bestIdx = i; }
-      } else if (dy !== 0) {
-        if (dy > 0 && vy <= 6) continue;
-        if (dy < 0 && vy >= -6) continue;
-        var scoreV = Math.abs(vy) + Math.abs(vx) * 2.2;
-        if (scoreV < bestScore) { bestScore = scoreV; bestIdx = i; }
+    items.sort(function (a, b) { return a.cy - b.cy; });
+    var rows = [];
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      var placed = false;
+      for (var rIdx = rows.length - 1; rIdx >= 0; rIdx--) {
+        var row = rows[rIdx];
+        var tol = Math.max(14, Math.min(it.h, row.h) * 0.6);
+        if (Math.abs(it.cy - row.cy) <= tol) {
+          row.items.push(it);
+          row.cy = (row.cy * (row.items.length - 1) + it.cy) / row.items.length;
+          row.h = Math.max(row.h, it.h);
+          placed = true;
+          break;
+        }
       }
+      if (!placed) rows.push({ cy: it.cy, h: it.h, items: [it] });
     }
 
-    if (bestIdx !== -1) {
-      sheetIdx = bestIdx;
+    rows.sort(function (a, b) { return a.cy - b.cy; });
+    var curRowIdx = -1;
+    var curColIdx = -1;
+    var curItem = null;
+    for (var ri = 0; ri < rows.length; ri++) {
+      rows[ri].items.sort(function (a, b) { return a.cx - b.cx; });
+      for (var ci = 0; ci < rows[ri].items.length; ci++) {
+        if (rows[ri].items[ci].idx === sheetIdx) {
+          curRowIdx = ri;
+          curColIdx = ci;
+          curItem = rows[ri].items[ci];
+        }
+      }
+    }
+    if (curRowIdx === -1 || !curItem) return;
+
+    if (dx !== 0) {
+      var nextCol = curColIdx + (dx > 0 ? 1 : -1);
+      var curRowItems = rows[curRowIdx].items;
+      if (nextCol >= 0 && nextCol < curRowItems.length) {
+        sheetIdx = curRowItems[nextCol].idx;
+        applyFocus();
+      }
+      return;
+    }
+
+    if (dy !== 0) {
+      var nextRowIdx = curRowIdx + (dy > 0 ? 1 : -1);
+      if (nextRowIdx < 0 || nextRowIdx >= rows.length) return;
+      var targetRow = rows[nextRowIdx].items;
+      if (!targetRow.length) return;
+
+      /* Stepping off a full-width input lands cleanly on the leftmost control of the adjacent row */
+      if (curItem.el.tagName === 'INPUT') {
+        sheetIdx = targetRow[0].idx;
+        applyFocus();
+        return;
+      }
+
+      /* Pick item in adjacent row with best horizontal overlap, else closest center */
+      var best = targetRow[0];
+      var bestOverlap = -1;
+      var bestDist = Infinity;
+      for (var ti = 0; ti < targetRow.length; ti++) {
+        var cand = targetRow[ti];
+        var overlap = Math.min(curItem.right, cand.right) - Math.max(curItem.left, cand.left);
+        var dist = Math.abs(cand.cx - curItem.cx);
+        if (overlap > bestOverlap || (overlap === bestOverlap && dist < bestDist)) {
+          bestOverlap = overlap;
+          bestDist = dist;
+          best = cand;
+        }
+      }
+      sheetIdx = best.idx;
       applyFocus();
     }
   }
@@ -1509,6 +1732,10 @@
 
     if (k === 10009 || k === 27 || (k === 8 && !isInput)) {
       e.preventDefault();
+      if (isInput && document.activeElement) {
+        try { document.activeElement.blur(); } catch (err0) {}
+        return;
+      }
       if (activeSheet) { closeSheet(); return; }
       if (zone === 'drawer') { closeDrawer(); return; }
       if (backArmed) {
@@ -1530,7 +1757,13 @@
       if (k === 40) { e.preventDefault(); moveSheetFocus(0, 1); return; }
       if (k === 13 && !isInput && sheetItems[sheetIdx]) {
         e.preventDefault();
-        sheetItems[sheetIdx].click();
+        var target = sheetItems[sheetIdx];
+        if (target.tagName === 'INPUT') {
+          try { target.focus(); } catch (ef) {}
+          showToast('Press Back or ▼ to finish editing');
+        } else {
+          target.click();
+        }
       }
       return;
     }
@@ -1611,7 +1844,8 @@
     sheetIdx = 1;
     applyFocus();
   });
-  document.getElementById('start-immich').addEventListener('click', startPhotoFrame);
+  document.getElementById('start-immich').addEventListener('click', function () { startPhotoFrame(false); });
+  document.getElementById('btn-open-photo-settings').addEventListener('click', function () { openPhotoSheet(); });
   document.getElementById('pf-settings-btn').addEventListener('click', function () {
     stopPhotoFrame();
     openPhotoSheet();
@@ -1635,6 +1869,7 @@
       immichOverlay: true,
       immichHomeFrame: true,
       immichIdle: 0,
+      addedJellyfin: true,
       sites: DEFAULT_PREFS.sites.slice()
     };
     savePrefs();

@@ -96,9 +96,10 @@ An ad-free, Apple TV–inspired **Minimal Home** launcher (`.wgt` Tizen Web App)
   * Change the **Home Title**
   * Switch **Appearance**: *Dark Glass*, *Light Glass*, or *Auto (Sunset)*
   * Switch **Top Area**: *Big Clock* vs *App Spotlight*, and toggle **Tile Labels**
-  * **Shelf Editor**: Pin/unpin apps to the glass shelf, reorder (`◀` / `▶`), and hide any unwanted/preinstalled apps.
-  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Displays photos **full screen** behind the frosted glass apps tray and top-left clock on the **Home Screen** while keeping all apps clickable, supports **Auto-Start When Idle** (`Off`, `15s`–`15m`), and clicking **Photo Frame** opens Fullscreen mode without UI overlays.
+  * **Shelf Editor**: Pin/unpin apps to the glass shelf, reorder (`◀` / `▶`), and hide any unwanted/preinstalled apps (includes built-in brand icon support for **Jellyfin** `AprZAARz4r.Jellyfin`).
+  * **Photo Frame (Immich):** Runs natively on the TV using your Immich Server URL and `x-api-key` (no intermediate server needed). Loads multiple albums sequentially via lightweight `POST /api/search/metadata` requests (with caching and `GET /api/albums/{id}` fallback), displays photos **full screen** behind the frosted glass apps tray and top-left clock on the **Home Screen** while keeping all apps clickable, and supports **Auto-Start When Idle** (`Off`, `15s`–`15m`).
     * Inside Fullscreen Photo Frame: `◀ / ▶` switches photos, `OK` / `Play-Pause` pauses, `▲` selects the top-right **Settings** icon, `▼` toggles clock/info, and `Back` exits.
+    * **Settings Form Navigation:** Visual row-by-row D-pad navigation; text inputs only open the TV keypad when you explicitly press `OK` (press `Back` or `▲ / ▼` to close the keypad without exiting the form). If Immich fails to load, **Photo Frame** opens **Immich Photo Frame Settings** automatically with the exact error message.
   * **TV Monitor (`monitor/`):** Companion diagnostic app installable via `./monitor/build.sh` that tracks live CPU load, system RAM & PMS web memory, storage capacity, Wi-Fi signal/bandwidth test, active background TV processes, and display/power state.
 
 ---

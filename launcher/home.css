@@ -575,7 +575,14 @@ button {
   background: #0E0F14;
   color: #F5F5F7;
 }
-.s-input.focus, .s-input:focus { border-color: #3B82F6; }
+.s-input.focus {
+  border-color: #60A5FA;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.34);
+}
+.s-input:focus {
+  border-color: #34D399;
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.42);
+}
 
 .ed-row {
   display: flex;
